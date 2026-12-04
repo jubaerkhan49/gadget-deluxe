@@ -1346,6 +1346,7 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
             <Box sx={{ display: { xs: 'flex', sm: 'none' }, flexDirection: 'column', gap: 1.25 }}>
               {filteredLedger.map((s) => {
                 const emp = getSaleEmployeeName(s);
+                const hasRepairCost = Number(s.repair_cost || 0) > 0;
                 return (
                   <Paper
                     key={`mob-sales-ledger-${s.id}`}
@@ -1368,17 +1369,27 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
                           {s.device_capacity || ''} {s.device_color || ''} {s.device_variant ? `• ${s.device_variant}` : ''}
                         </Typography>
                       </Box>
-                      <Chip
-                        label={`Profit: ৳${s.profit ? formatNumber(s.profit) : '0'}`}
-                        size="small"
-                        sx={{
-                          fontWeight: 800,
-                          fontSize: '0.68rem',
-                          height: 22,
-                          bgcolor: Number(s.profit || 0) >= 0 ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                          color: Number(s.profit || 0) >= 0 ? '#059669' : '#DC2626'
-                        }}
-                      />
+                      <Tooltip title={hasRepairCost ? `Includes repair cost: ৳${formatNumber(s.repair_cost)}` : ''}>
+                        <Chip
+                          label={`Profit: ৳${s.profit ? formatNumber(s.profit) : '0'}`}
+                          size="small"
+                          sx={{
+                            fontWeight: 800,
+                            fontSize: '0.68rem',
+                            height: 22,
+                            bgcolor: hasRepairCost
+                              ? 'rgba(234, 179, 8, 0.14)'
+                              : Number(s.profit || 0) >= 0
+                              ? 'rgba(16, 185, 129, 0.12)'
+                              : 'rgba(239, 68, 68, 0.12)',
+                            color: hasRepairCost
+                              ? (t) => (t.palette.mode === 'dark' ? '#FACC15' : '#CA8A04')
+                              : Number(s.profit || 0) >= 0
+                              ? '#059669'
+                              : '#DC2626'
+                          }}
+                        />
+                      </Tooltip>
                     </Box>
 
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.75, pt: 0.3 }}>
@@ -1421,12 +1432,27 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
                     <TableCell sx={{ fontWeight: 700 }}>Sale Date</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Selling Price</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Profit</TableCell>
-                    <TableCell sx={{ fontWeight: 700 }} align="right">Invoice</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
                   {filteredLedger.map((s) => {
                     const emp = getSaleEmployeeName(s);
+                    const hasRepairCost = Number(s.repair_cost || 0) > 0;
+                    const profitText = (
+                      <Typography
+                        variant="body2"
+                        fontWeight={700}
+                        sx={{
+                          color: hasRepairCost
+                            ? (t) => (t.palette.mode === 'dark' ? '#FACC15' : '#CA8A04')
+                            : Number(s.profit || 0) >= 0
+                            ? '#059669'
+                            : '#DC2626'
+                        }}
+                      >
+                        ৳{s.profit ? formatNumber(s.profit) : '0'}
+                      </Typography>
+                    );
                     return (
                       <TableRow key={`sales-ledger-row-${s.id}`} hover>
                         <TableCell>
@@ -1473,19 +1499,15 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
                         </TableCell>
 
                         <TableCell>
-                          <Typography
-                            variant="body2"
-                            fontWeight={700}
-                            sx={{ color: Number(s.profit || 0) >= 0 ? '#059669' : '#DC2626' }}
-                          >
-                            ৳{s.profit ? formatNumber(s.profit) : '0'}
-                          </Typography>
-                        </TableCell>
-
-                        <TableCell align="right">
-                          <Typography variant="caption" fontFamily="monospace" color="text.secondary">
-                            {s.invoice_number || `#INV-${s.id}`}
-                          </Typography>
+                          {hasRepairCost ? (
+                            <Tooltip title={`Includes repair cost: ৳${formatNumber(s.repair_cost)}`}>
+                              <Box component="span" sx={{ display: 'inline-block' }}>
+                                {profitText}
+                              </Box>
+                            </Tooltip>
+                          ) : (
+                            profitText
+                          )}
                         </TableCell>
                       </TableRow>
                     );

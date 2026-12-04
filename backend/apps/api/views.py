@@ -1871,7 +1871,7 @@ class CustomerViewSet(viewsets.ModelViewSet):
     search_fields = ['name', 'phone', 'facebook']
 
 class SaleViewSet(viewsets.ModelViewSet):
-    queryset = Sale.objects.select_related('device', 'customer', 'seller').all()
+    queryset = Sale.objects.select_related('device', 'customer', 'seller').prefetch_related('device__repairs', 'device__assignments').all()
     serializer_class = SaleSerializer
     permission_classes = [permissions.IsAuthenticated]
     search_fields = ['invoice_number', 'device__imei', 'customer__name']

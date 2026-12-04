@@ -1,9 +1,13 @@
+import datetime
+from decimal import Decimal
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import User
 from apps.inventory.models import Device, DeviceAssignment, DeviceHistory, DeviceStatus
+from apps.repairs.models import Repair
+from apps.sales.models import Sale
 
 
 class AssignmentDateAndEmployeeUpdateAPITests(APITestCase):
@@ -135,3 +139,40 @@ class AssignmentDateAndEmployeeUpdateAPITests(APITestCase):
         url = f'/api/users/{self.admin.id}/'
         resp = self.client.patch(url, {'username': 'other_admin'}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_sale_serializer_includes_repair_cost(self):
+        device_with_repair = Device.objects.create(
+            imei='352049102938500',
+            model='iPhone 15',
+            current_status=DeviceStatus.SOLD,
+            buying_price=Decimal('30000.00'),
+        )
+        Repair.objects.create(
+            device=device_with_repair,
+            issue_description='Battery replacement',
+            sent_date=datetime.date(2026, 12, 1),
+            repair_cost=Decimal('2500.00'),
+            repair_center='Lab',
+        )
+        sale_with_repair = Sale.objects.create(
+            device=device_with_repair,
+            seller=self.employee,
+            buying_price=Decimal('30000.00'),
+            selling_price=Decimal('40000.00'),
+            invoice_number='INV-TEST-REPAIR',
+        )
+        sale_without_repair = Sale.objects.create(
+            device=self.device,
+            seller=self.employee,
+            buying_price=Decimal('30000.00'),
+            selling_price=Decimal('40000.00'),
+            invoice_number='INV-TEST-NOREPAIR',
+        )
+
+        self.client.force_authenticate(user=self.admin)
+        resp = self.client.get('/api/sales/')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        rows = resp.data.get('results', resp.data)
+        by_id = {row['id']: row for row in rows}
+        self.assertEqual(by_id[sale_with_repair.id]['repair_cost'], 2500.0)
+        self.assertEqual(by_id[sale_without_repair.id]['repair_cost'], 0.0)

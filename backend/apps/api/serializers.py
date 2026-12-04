@@ -118,6 +118,7 @@ class SaleSerializer(serializers.ModelSerializer):
     seller_name = serializers.CharField(source='seller.username', read_only=True)
     sold_by = serializers.SerializerMethodField()
     final_price = serializers.SerializerMethodField()
+    repair_cost = serializers.SerializerMethodField()
 
     class Meta:
         model = Sale
@@ -137,6 +138,11 @@ class SaleSerializer(serializers.ModelSerializer):
 
     def get_final_price(self, obj):
         return float(obj.selling_price or 0)
+
+    def get_repair_cost(self, obj):
+        if not obj.device_id:
+            return 0.0
+        return sum((float(r.repair_cost or 0) for r in obj.device.repairs.all()), 0.0)
 
 
 class DeviceSaleRequestSerializer(serializers.ModelSerializer):
