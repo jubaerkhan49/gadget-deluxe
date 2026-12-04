@@ -176,3 +176,24 @@ class AssignmentDateAndEmployeeUpdateAPITests(APITestCase):
         by_id = {row['id']: row for row in rows}
         self.assertEqual(by_id[sale_with_repair.id]['repair_cost'], 2500.0)
         self.assertEqual(by_id[sale_without_repair.id]['repair_cost'], 0.0)
+
+    def test_admin_can_update_sale_date_and_employee_cannot(self):
+        sale = Sale.objects.create(
+            device=self.device,
+            seller=self.employee,
+            buying_price=Decimal('30000.00'),
+            selling_price=Decimal('40000.00'),
+            invoice_number='INV-TEST-DATE',
+        )
+        url = f'/api/sales/{sale.id}/update-date/'
+
+        self.client.force_authenticate(user=self.employee)
+        forbidden_resp = self.client.patch(url, {'sale_date': '2026-11-20'}, format='json')
+        self.assertEqual(forbidden_resp.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.admin)
+        ok_resp = self.client.patch(url, {'sale_date': '2026-11-20'}, format='json')
+        self.assertEqual(ok_resp.status_code, status.HTTP_200_OK)
+        sale.refresh_from_db()
+        self.assertEqual(timezone.localtime(sale.sale_date).strftime('%Y-%m-%d'), '2026-11-20')
+        self.assertTrue(ok_resp.data['sale']['sale_date'].startswith('2026-11-20'))

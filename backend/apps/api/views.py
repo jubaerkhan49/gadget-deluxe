@@ -45,6 +45,26 @@ def _is_admin_user(user):
         or user.username.lower() in ['jubaer', 'admin']
     )
 
+
+def _parse_local_date_or_datetime(raw_value):
+    """Parse YYYY-MM-DD (at noon local TZ) or ISO datetime into an aware datetime."""
+    if not raw_value:
+        return None
+    from django.utils.dateparse import parse_date, parse_datetime
+    raw_str = str(raw_value).strip()
+    parsed_date = parse_date(raw_str)
+    if parsed_date:
+        return timezone.make_aware(
+            datetime.datetime.combine(parsed_date, datetime.time(12, 0)),
+            timezone.get_current_timezone()
+        )
+    parsed_dt = parse_datetime(raw_str)
+    if parsed_dt:
+        if timezone.is_naive(parsed_dt):
+            return timezone.make_aware(parsed_dt, timezone.get_current_timezone())
+        return parsed_dt
+    return None
+
 class UserViewSet(viewsets.ModelViewSet):
     """API endpoint to list and create system users / employees for device assignment."""
     queryset = User.objects.filter(is_active=True).order_by('username')
@@ -1375,24 +1395,7 @@ class DeviceViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        from django.utils.dateparse import parse_date, parse_datetime
-        raw_str = str(raw_date).strip()
-        new_dt = None
-
-        parsed_date = parse_date(raw_str)
-        if parsed_date:
-            new_dt = timezone.make_aware(
-                datetime.datetime.combine(parsed_date, datetime.time(12, 0)),
-                timezone.get_current_timezone()
-            )
-        else:
-            parsed_dt = parse_datetime(raw_str)
-            if parsed_dt:
-                if timezone.is_naive(parsed_dt):
-                    new_dt = timezone.make_aware(parsed_dt, timezone.get_current_timezone())
-                else:
-                    new_dt = parsed_dt
-
+        new_dt = _parse_local_date_or_datetime(raw_date)
         if not new_dt:
             return Response(
                 {"error": "Invalid assigned_date format. Expected YYYY-MM-DD or ISO datetime."},
@@ -1875,6 +1878,56 @@ class SaleViewSet(viewsets.ModelViewSet):
     serializer_class = SaleSerializer
     permission_classes = [permissions.IsAuthenticated]
     search_fields = ['invoice_number', 'device__imei', 'customer__name']
+
+    @action(detail=True, methods=['patch'], url_path='update-date')
+    def update_date(self, request, pk=None):
+        """
+        Updates sale_date on a Sale record.
+        Restricted to Admin / Manager users.
+        """
+        if not _is_admin_user(request.user):
+            return Response(
+                {"error": "Only administrators can update sale dates."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        sale = self.get_object()
+        raw_date = request.data.get('sale_date')
+        if not raw_date:
+            return Response(
+                {"error": "sale_date is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        new_dt = _parse_local_date_or_datetime(raw_date)
+        if not new_dt:
+            return Response(
+                {"error": "Invalid sale_date format. Expected YYYY-MM-DD or ISO datetime."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        old_local = timezone.localtime(sale.sale_date) if sale.sale_date else None
+        old_date_str = old_local.strftime('%Y-%m-%d') if old_local else 'None'
+        new_date_str = timezone.localtime(new_dt).strftime('%Y-%m-%d')
+
+        sale.sale_date = new_dt
+        sale.save(update_fields=['sale_date', 'updated_at'])
+
+        if sale.device_id and old_date_str != new_date_str:
+            DeviceHistory.objects.create(
+                device=sale.device,
+                user=request.user,
+                action_type='STATUS_UPDATE',
+                old_state=f"Sale Date ({sale.invoice_number}): {old_date_str}",
+                new_state=f"Sale Date ({sale.invoice_number}): {new_date_str}"
+            )
+
+        sale.refresh_from_db()
+        return Response({
+            "success": True,
+            "message": "Sale date updated successfully.",
+            "sale": SaleSerializer(sale).data
+        })
 
 class RepairViewSet(viewsets.ModelViewSet):
     serializer_class = RepairSerializer

@@ -133,6 +133,7 @@ export const saleApi = {
   getAll: (params) => api.get('/api/sales/', { params }),
   getById: (id) => api.get(`/api/sales/${id}/`),
   create: (data) => api.post('/api/sales/', data),
+  updateSaleDate: (id, data) => api.patch(`/api/sales/${id}/update-date/`, data),
 };
 
 export const dashboardApi = {

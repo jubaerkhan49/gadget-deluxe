@@ -196,6 +196,9 @@ export default function Sales() {
         <MonthlySalesAnalytics
           sales={sales}
           onRecordSale={() => setRecordSaleOpen(true)}
+          onSaleUpdated={(updated) =>
+            setSales((prev) => prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)))
+          }
         />
       ) : (
         <>

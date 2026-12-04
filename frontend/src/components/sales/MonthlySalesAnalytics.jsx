@@ -29,6 +29,7 @@ import {
   TableRow,
   Avatar,
   Divider,
+  CircularProgress,
   useTheme
 } from '@mui/material';
 import {
@@ -51,11 +52,16 @@ import {
   FilterList as FilterIcon,
   WorkspacePremium as TrophyIcon,
   Speed as SpeedIcon,
-  ArrowForward as ArrowForwardIcon
+  ArrowForward as ArrowForwardIcon,
+  Edit as EditIcon,
+  Check as CheckIcon,
+  Visibility as VisibilityIcon,
+  VisibilityOff as VisibilityOffIcon
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 import { saleApi } from '../../api/client';
 import { apiCache } from '../../utils/apiCache';
+import { useAuth } from '../../context/AuthContext';
 import VariantBadge from '../common/VariantBadge';
 import CopyableText from '../common/CopyableText';
 import { formatNumber, formatDate } from '../../utils/formatters';
@@ -67,9 +73,10 @@ const MONTH_NAMES = [
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-export default function MonthlySalesAnalytics({ sales: initialSales = [], onRecordSale }) {
+export default function MonthlySalesAnalytics({ sales: initialSales = [], onRecordSale, onSaleUpdated }) {
   const theme = useTheme();
   const { enqueueSnackbar } = useSnackbar();
+  const { isAdmin } = useAuth();
 
   const cachedSales = apiCache.get('/api/sales/');
   const [sales, setSales] = useState(() => initialSales?.length ? initialSales : (cachedSales?.results || cachedSales || []));
@@ -84,6 +91,10 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
 
   const [hoveredDay, setHoveredDay] = useState(null);
   const [selectedDayModal, setSelectedDayModal] = useState(null);
+  const [showProfits, setShowProfits] = useState(false);
+  const [editingSaleId, setEditingSaleId] = useState(null);
+  const [editingSaleDate, setEditingSaleDate] = useState('');
+  const [savingSaleDate, setSavingSaleDate] = useState(false);
 
   // Sync / fetch sales data
   useEffect(() => {
@@ -408,6 +419,56 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
       setSelectedYear((y) => y + 1);
     } else {
       setSelectedMonth((m) => m + 1);
+    }
+  };
+
+  const toDateInputValue = (val) => {
+    if (!val) return '';
+    const str = String(val).trim();
+    const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(str);
+    if (isoMatch) return isoMatch[1];
+    const parsed = new Date(val);
+    if (Number.isNaN(parsed.getTime())) return '';
+    const year = parsed.getFullYear();
+    const month = String(parsed.getMonth() + 1).padStart(2, '0');
+    const day = String(parsed.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const handleStartEditSaleDate = (sale) => {
+    setEditingSaleId(sale.id);
+    setEditingSaleDate(toDateInputValue(sale.sale_date || sale.created_at));
+  };
+
+  const handleCancelEditSaleDate = () => {
+    setEditingSaleId(null);
+    setEditingSaleDate('');
+  };
+
+  const handleSaveSaleDate = async (saleId) => {
+    if (!editingSaleDate || savingSaleDate) return;
+    try {
+      setSavingSaleDate(true);
+      const res = await saleApi.updateSaleDate(saleId, { sale_date: editingSaleDate });
+      const updatedSale = res.data?.sale;
+      if (updatedSale) {
+        setSales((prev) => {
+          const next = prev.map((item) => (item.id === updatedSale.id ? { ...item, ...updatedSale } : item));
+          apiCache.set('/api/sales/', next);
+          return next;
+        });
+        if (onSaleUpdated) onSaleUpdated(updatedSale);
+      }
+      enqueueSnackbar(res.data?.message || 'Sale date updated successfully', { variant: 'success' });
+      setEditingSaleId(null);
+      setEditingSaleDate('');
+    } catch (err) {
+      enqueueSnackbar(
+        err.response?.data?.error || err.response?.data?.detail || 'Failed to update sale date',
+        { variant: 'error' }
+      );
+    } finally {
+      setSavingSaleDate(false);
     }
   };
 
@@ -1369,20 +1430,37 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
                           {s.device_capacity || ''} {s.device_color || ''} {s.device_variant ? `• ${s.device_variant}` : ''}
                         </Typography>
                       </Box>
-                      <Tooltip title={hasRepairCost ? `Includes repair cost: ৳${formatNumber(s.repair_cost)}` : ''}>
+                      <Tooltip title={showProfits ? 'Click to hide profit' : 'Click to show profit'}>
                         <Chip
-                          label={`Profit: ৳${s.profit ? formatNumber(s.profit) : '0'}`}
+                          icon={
+                            showProfits ? (
+                              <VisibilityIcon sx={{ fontSize: '13px !important' }} />
+                            ) : (
+                              <VisibilityOffIcon sx={{ fontSize: '13px !important' }} />
+                            )
+                          }
+                          label={
+                            showProfits
+                              ? `Profit: ৳${s.profit ? formatNumber(s.profit) : '0'}`
+                              : 'Profit: ••••'
+                          }
                           size="small"
+                          onClick={() => setShowProfits((prev) => !prev)}
                           sx={{
+                            cursor: 'pointer',
                             fontWeight: 800,
                             fontSize: '0.68rem',
                             height: 22,
-                            bgcolor: hasRepairCost
+                            bgcolor: !showProfits
+                              ? 'action.hover'
+                              : hasRepairCost
                               ? 'rgba(234, 179, 8, 0.14)'
                               : Number(s.profit || 0) >= 0
                               ? 'rgba(16, 185, 129, 0.12)'
                               : 'rgba(239, 68, 68, 0.12)',
-                            color: hasRepairCost
+                            color: !showProfits
+                              ? 'text.secondary'
+                              : hasRepairCost
                               ? (t) => (t.palette.mode === 'dark' ? '#FACC15' : '#CA8A04')
                               : Number(s.profit || 0) >= 0
                               ? '#059669'
@@ -1394,9 +1472,18 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
 
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.75, pt: 0.3 }}>
                       <CopyableText text={s.device_imei || '—'} />
-                      <Typography variant="caption" color="text.secondary">
-                        {formatDate(s.sale_date || s.created_at)}
-                      </Typography>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        {(s.device_battery_health || s.device_battery_cycle) && (
+                          <Typography variant="caption" fontWeight={600} color="text.secondary">
+                            {s.device_battery_health ? `${s.device_battery_health}%` : ''}
+                            {s.device_battery_health && s.device_battery_cycle ? ' • ' : ''}
+                            {s.device_battery_cycle ? `CC ${s.device_battery_cycle}` : ''}
+                          </Typography>
+                        )}
+                        <Typography variant="caption" color="text.secondary">
+                          {formatDate(s.sale_date || s.created_at)}
+                        </Typography>
+                      </Box>
                     </Box>
 
                     <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: 1, borderColor: 'divider', pt: 0.6 }}>
@@ -1428,10 +1515,46 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
                   <TableRow sx={{ bgcolor: 'action.hover' }}>
                     <TableCell sx={{ fontWeight: 700 }}>Device Model & Spec</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>IMEI</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Battery</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Sold By</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Sale Date</TableCell>
                     <TableCell sx={{ fontWeight: 700 }}>Selling Price</TableCell>
-                    <TableCell sx={{ fontWeight: 700 }}>Profit</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>
+                      <Tooltip title={showProfits ? 'Click to hide profit amounts' : 'Click to show profit amounts'}>
+                        <Box
+                          component="button"
+                          type="button"
+                          onClick={() => setShowProfits((prev) => !prev)}
+                          sx={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 0.6,
+                            background: 'none',
+                            border: 'none',
+                            p: 0,
+                            font: 'inherit',
+                            fontWeight: 700,
+                            color: 'inherit',
+                            cursor: 'pointer',
+                            borderRadius: 1,
+                            px: 0.5,
+                            py: 0.2,
+                            mx: -0.5,
+                            '&:hover': {
+                              color: 'primary.main',
+                              bgcolor: (t) => (t.palette.mode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)')
+                            }
+                          }}
+                        >
+                          <span>Profit</span>
+                          {showProfits ? (
+                            <VisibilityIcon sx={{ fontSize: 16 }} />
+                          ) : (
+                            <VisibilityOffIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+                          )}
+                        </Box>
+                      </Tooltip>
+                    </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
@@ -1472,6 +1595,33 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
                         </TableCell>
 
                         <TableCell>
+                          {s.device_battery_health ? (
+                            <Box>
+                              <Typography variant="body2" fontWeight={600}>
+                                {s.device_battery_health}%
+                              </Typography>
+                              {s.device_battery_cycle !== null && s.device_battery_cycle !== undefined && s.device_battery_cycle !== '' && (
+                                <Typography
+                                  variant="caption"
+                                  color="text.secondary"
+                                  sx={{ display: 'block', fontWeight: 600, fontSize: '0.72rem', letterSpacing: 0.2 }}
+                                >
+                                  CC {s.device_battery_cycle}
+                                </Typography>
+                              )}
+                            </Box>
+                          ) : s.device_battery_cycle !== null && s.device_battery_cycle !== undefined && s.device_battery_cycle !== '' ? (
+                            <Typography variant="body2" fontWeight={600} color="text.secondary" sx={{ fontSize: '0.8rem' }}>
+                              CC {s.device_battery_cycle}
+                            </Typography>
+                          ) : (
+                            <Typography variant="caption" color="text.secondary">
+                              —
+                            </Typography>
+                          )}
+                        </TableCell>
+
+                        <TableCell>
                           <Chip
                             size="small"
                             icon={<PersonIcon sx={{ fontSize: '13px !important', color: '#0284c7 !important' }} />}
@@ -1487,9 +1637,78 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
                         </TableCell>
 
                         <TableCell>
-                          <Typography variant="body2" color="text.secondary">
-                            {formatDate(s.sale_date || s.created_at)}
-                          </Typography>
+                          {editingSaleId === s.id ? (
+                            <Stack direction="row" spacing={0.5} alignItems="center">
+                              <TextField
+                                type="date"
+                                size="small"
+                                value={editingSaleDate}
+                                onChange={(e) => setEditingSaleDate(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleSaveSaleDate(s.id);
+                                  if (e.key === 'Escape') handleCancelEditSaleDate();
+                                }}
+                                disabled={savingSaleDate}
+                                InputLabelProps={{ shrink: true }}
+                                sx={{
+                                  width: 145,
+                                  '& .MuiOutlinedInput-root': {
+                                    height: 30,
+                                    fontSize: '0.8rem',
+                                    borderRadius: 1.5
+                                  },
+                                  '& .MuiInputBase-input': {
+                                    py: 0.3,
+                                    px: 0.8
+                                  }
+                                }}
+                              />
+                              <Tooltip title="Save Sale Date">
+                                <span>
+                                  <IconButton
+                                    size="small"
+                                    color="primary"
+                                    disabled={savingSaleDate || !editingSaleDate}
+                                    onClick={() => handleSaveSaleDate(s.id)}
+                                  >
+                                    {savingSaleDate ? <CircularProgress size={16} /> : <CheckIcon fontSize="small" />}
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                              <Tooltip title="Cancel">
+                                <span>
+                                  <IconButton
+                                    size="small"
+                                    disabled={savingSaleDate}
+                                    onClick={handleCancelEditSaleDate}
+                                  >
+                                    <CloseIcon fontSize="small" />
+                                  </IconButton>
+                                </span>
+                              </Tooltip>
+                            </Stack>
+                          ) : (
+                            <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                              <Typography variant="body2" color="text.secondary">
+                                {formatDate(s.sale_date || s.created_at)}
+                              </Typography>
+                              {isAdmin && (
+                                <Tooltip title="Change Sale Date">
+                                  <IconButton
+                                    size="small"
+                                    onClick={() => handleStartEditSaleDate(s)}
+                                    sx={{
+                                      p: 0.4,
+                                      color: 'text.secondary',
+                                      '&:hover': { color: 'primary.main' }
+                                    }}
+                                  >
+                                    <EditIcon sx={{ fontSize: 15 }} />
+                                  </IconButton>
+                                </Tooltip>
+                              )}
+                            </Box>
+                          )}
                         </TableCell>
 
                         <TableCell>
@@ -1499,7 +1718,16 @@ export default function MonthlySalesAnalytics({ sales: initialSales = [], onReco
                         </TableCell>
 
                         <TableCell>
-                          {hasRepairCost ? (
+                          {!showProfits ? (
+                            <Typography
+                              variant="body2"
+                              fontWeight={700}
+                              color="text.secondary"
+                              sx={{ letterSpacing: 1.5, userSelect: 'none' }}
+                            >
+                              ••••••
+                            </Typography>
+                          ) : hasRepairCost ? (
                             <Tooltip title={`Includes repair cost: ৳${formatNumber(s.repair_cost)}`}>
                               <Box component="span" sx={{ display: 'inline-block' }}>
                                 {profitText}
