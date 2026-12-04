@@ -94,7 +94,7 @@ export default function OtherGoods() {
 
   // Pagination
   const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
 
   // Dialogs
   const [createDialogOpen, setCreateDialogOpen] = useState(false);

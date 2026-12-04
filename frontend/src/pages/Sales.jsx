@@ -57,7 +57,7 @@ export default function Sales() {
 
   // Pagination for all invoices view
   const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
 
   useEffect(() => {
     fetchSales(Boolean(cachedSales));

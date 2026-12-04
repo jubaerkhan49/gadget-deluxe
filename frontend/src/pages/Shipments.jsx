@@ -85,7 +85,7 @@ export default function Shipments() {
   const [viewTab, setViewTab] = useState('ACTIVE'); // 'ACTIVE' | 'ARCHIVED'
   const [displayLayout, setDisplayLayout] = useState('TABLE'); // 'TABLE' | 'GRID'
   const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
 
   // IMEI Search State
   const [imeiDevice, setImeiDevice] = useState(null);

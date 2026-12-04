@@ -58,7 +58,7 @@ export default function Archive() {
 
   // Pagination
   const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
 
   // Modals & Drawers
   const [selectedDevice, setSelectedDevice] = useState(null);
@@ -552,6 +552,9 @@ export default function Archive() {
                   const assignedDateVal = getArchiveAssignedDate(dev, sale);
                   const soldDateVal = sale?.sale_date || sale?.created_at || null;
                   const sellerName = sale?.seller_username || dev.current_owner_name || '';
+                  const repairCost = (dev.repairs && dev.repairs.length > 0)
+                    ? dev.repairs.reduce((sum, r) => sum + Number(r.repair_cost || 0), 0)
+                    : Number(dev.b2b_repair_cost || 0);
 
                   return (
                     <TableRow key={dev.id} hover>
@@ -656,6 +659,11 @@ export default function Archive() {
                         {dev.buying_price && (
                           <Typography variant="caption" color="text.secondary" display="block">
                             Cost: {formatNumber(dev.buying_price)}
+                          </Typography>
+                        )}
+                        {repairCost > 0 && (
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            Repair: {formatNumber(repairCost)}
                           </Typography>
                         )}
                       </TableCell>
