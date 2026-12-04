@@ -662,7 +662,7 @@ export default function Archive() {
                           </Typography>
                         )}
                         {repairCost > 0 && (
-                          <Typography variant="caption" color="text.secondary" display="block">
+                          <Typography variant="caption" color="error.main" fontWeight={600} display="block">
                             Repair: {formatNumber(repairCost)}
                           </Typography>
                         )}
