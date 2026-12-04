@@ -39,7 +39,6 @@ import { deviceApi, saleApi } from '../api/client';
 import { apiCache } from '../utils/apiCache';
 import CopyableText from '../components/common/CopyableText';
 import VariantBadge from '../components/common/VariantBadge';
-import StatusBadge from '../components/common/StatusBadge';
 import DeviceDetailDrawer from '../dialogs/DeviceDetailDrawer';
 import EditDeviceDialog from '../dialogs/EditDeviceDialog';
 
@@ -216,6 +215,29 @@ export default function Archive() {
     page * rowsPerPage + rowsPerPage
   );
 
+  const getArchiveAssignedDate = (dev, sale) => {
+    const assignments = dev.assignments || [];
+    const ownerId = sale?.seller || dev.current_owner;
+    if (ownerId && assignments.length > 0) {
+      const matching = assignments.filter((a) => String(a.employee) === String(ownerId));
+      if (matching.length > 0) {
+        const latest = matching.reduce((prev, curr) => {
+          const timeP = new Date(prev.assigned_date || prev.created_at || 0).getTime();
+          const timeC = new Date(curr.assigned_date || curr.created_at || 0).getTime();
+          return timeC > timeP ? curr : prev;
+        }, matching[0]);
+        if (latest?.assigned_date || latest?.created_at) {
+          return latest.assigned_date || latest.created_at;
+        }
+      }
+    }
+    if (dev.assigned_date) return dev.assigned_date;
+    if (assignments.length > 0) {
+      return assignments[0].assigned_date || assignments[0].created_at;
+    }
+    return dev.received_date_bd || dev.created_at || null;
+  };
+
   return (
     <Box sx={{ pb: 4 }}>
       {/* Header */}
@@ -381,6 +403,9 @@ export default function Archive() {
             const cleanCap = dev.capacity ? String(dev.capacity).replace(/gb/gi, '').trim() : '';
             const cleanCol = dev.color ? String(dev.color).trim().split(/\s+/)[0] : '';
             const specs = [cleanCap, cleanCol].filter(Boolean).join(' • ');
+            const assignedDateVal = getArchiveAssignedDate(dev, sale);
+            const soldDateVal = sale?.sale_date || sale?.created_at || null;
+            const sellerName = sale?.seller_username || dev.current_owner_name || '';
 
             return (
               <Card
@@ -399,7 +424,7 @@ export default function Archive() {
                   gap: 1
                 }}
               >
-                {/* Top Row: Model, Specs & Status */}
+                {/* Top Row: Model, Specs & Sold Date */}
                 <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
                   <Box sx={{ minWidth: 0, flex: 1 }}>
                     <Typography variant="subtitle2" fontWeight={800} noWrap>
@@ -414,10 +439,14 @@ export default function Archive() {
                       {dev.variant && <VariantBadge variant={dev.variant} size="small" />}
                     </Box>
                   </Box>
-                  <StatusBadge status={dev.current_status} />
+                  {soldDateVal && (
+                    <Typography variant="caption" color="text.secondary" fontWeight={600}>
+                      Sold: {formatDate(soldDateVal)}
+                    </Typography>
+                  )}
                 </Box>
 
-                {/* IMEI & Price */}
+                {/* IMEI, Battery & Price */}
                 <Box
                   sx={{
                     display: 'flex',
@@ -431,20 +460,36 @@ export default function Archive() {
                   onClick={(e) => e.stopPropagation()}
                 >
                   <CopyableText text={dev.imei} />
-                  <Typography variant="caption" fontWeight={800} color="success.main">
-                    {sellPrice ? `${formatNumber(sellPrice)} ৳` : '—'}
-                  </Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    {(dev.battery_health || dev.battery_cycle) && (
+                      <Typography variant="caption" fontWeight={600} color="text.secondary">
+                        {dev.battery_health ? `${dev.battery_health}%` : ''}
+                        {dev.battery_health && dev.battery_cycle ? ' • ' : ''}
+                        {dev.battery_cycle ? `CC ${dev.battery_cycle}` : ''}
+                      </Typography>
+                    )}
+                    <Typography variant="caption" fontWeight={800} color="success.main">
+                      {sellPrice ? `${formatNumber(sellPrice)} ৳` : '—'}
+                    </Typography>
+                  </Box>
                 </Box>
 
-                {/* Bottom Row: Customer / Seller & Actions */}
+                {/* Bottom Row: Assigned Date, Seller Chip & Actions */}
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pt: 0.3 }} onClick={(e) => e.stopPropagation()}>
-                  <Box>
-                    <Typography variant="caption" color="text.secondary" display="block" sx={{ fontSize: '0.68rem' }}>
-                      Sold by: <strong>{sale?.seller_username || dev.current_owner_name || 'Store'}</strong>
-                    </Typography>
-                    {sale?.customer_name && (
-                      <Typography variant="caption" color="text.secondary">
-                        Customer: {sale.customer_name}
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.8, flexWrap: 'wrap' }}>
+                    {sellerName ? (
+                      <Chip
+                        size="small"
+                        label={sellerName}
+                        variant="outlined"
+                        sx={{ fontSize: '0.72rem', height: 22, textTransform: 'capitalize', fontWeight: 600 }}
+                      />
+                    ) : (
+                      <Typography variant="caption" color="text.secondary">Store</Typography>
+                    )}
+                    {assignedDateVal && (
+                      <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
+                        Assigned: {formatDate(assignedDateVal)}
                       </Typography>
                     )}
                   </Box>
@@ -476,8 +521,9 @@ export default function Archive() {
               <TableRow>
                 <TableCell sx={{ fontWeight: 700 }}>Device Model</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>IMEI / Serial</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
-                <TableCell sx={{ fontWeight: 700 }}>Customer / Invoice</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Assigned Date</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Sold Date</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Battery</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Sold By</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Selling Price</TableCell>
                 <TableCell align="right" sx={{ fontWeight: 700 }}>Actions</TableCell>
@@ -486,13 +532,13 @@ export default function Archive() {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={7} align="center" sx={{ py: 6 }}>
+                  <TableCell colSpan={8} align="center" sx={{ py: 6 }}>
                     <CircularProgress size={32} />
                   </TableCell>
                 </TableRow>
               ) : filteredDevices.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} align="center" sx={{ py: 6, color: 'text.secondary' }}>
+                  <TableCell colSpan={8} align="center" sx={{ py: 6, color: 'text.secondary' }}>
                     No archived sold devices found.
                   </TableCell>
                 </TableRow>
@@ -503,6 +549,9 @@ export default function Archive() {
                   const cleanCap = dev.capacity ? String(dev.capacity).replace(/gb/gi, '').trim() : '';
                   const cleanCol = dev.color ? String(dev.color).trim().split(/\s+/)[0] : '';
                   const specs = [cleanCap, cleanCol].filter(Boolean).join(' • ');
+                  const assignedDateVal = getArchiveAssignedDate(dev, sale);
+                  const soldDateVal = sale?.sale_date || sale?.created_at || null;
+                  const sellerName = sale?.seller_username || dev.current_owner_name || '';
 
                   return (
                     <TableRow key={dev.id} hover>
@@ -530,30 +579,74 @@ export default function Archive() {
                       </TableCell>
 
                       <TableCell>
-                        <StatusBadge status={dev.current_status} />
-                      </TableCell>
-
-                      <TableCell>
-                        {sale ? (
-                          <>
-                            <Typography variant="body2" fontWeight={600}>
-                              {sale.customer_name || 'Walk-in Customer'}
-                            </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              #{sale.invoice_number || 'N/A'} • {sale.sale_date ? formatDate(sale.sale_date) : '—'}
-                            </Typography>
-                          </>
+                        {assignedDateVal ? (
+                          <Typography variant="body2" fontWeight={600} color="text.primary">
+                            {formatDate(assignedDateVal)}
+                          </Typography>
                         ) : (
                           <Typography variant="caption" color="text.secondary">
-                            Marked as Sold
+                            —
                           </Typography>
                         )}
                       </TableCell>
 
                       <TableCell>
-                        <Typography variant="body2" sx={{ textTransform: 'capitalize' }}>
-                          {sale?.seller_username || dev.current_owner_name || '—'}
-                        </Typography>
+                        {soldDateVal ? (
+                          <Typography variant="body2" fontWeight={600} color="text.primary">
+                            {formatDate(soldDateVal)}
+                          </Typography>
+                        ) : (
+                          <Typography variant="caption" color="text.secondary">
+                            —
+                          </Typography>
+                        )}
+                      </TableCell>
+
+                      <TableCell>
+                        {dev.battery_health ? (
+                          <Box>
+                            <Typography variant="body2" fontWeight={600}>
+                              {dev.battery_health}%
+                            </Typography>
+                            {dev.battery_cycle !== null && dev.battery_cycle !== undefined && dev.battery_cycle !== '' && (
+                              <Typography
+                                variant="caption"
+                                color="text.secondary"
+                                sx={{ display: 'block', fontWeight: 600, fontSize: '0.72rem', letterSpacing: 0.2 }}
+                              >
+                                CC {dev.battery_cycle}
+                              </Typography>
+                            )}
+                          </Box>
+                        ) : dev.battery_cycle !== null && dev.battery_cycle !== undefined && dev.battery_cycle !== '' ? (
+                          <Typography
+                            variant="body2"
+                            fontWeight={600}
+                            color="text.secondary"
+                            sx={{ fontSize: '0.8rem' }}
+                          >
+                            CC {dev.battery_cycle}
+                          </Typography>
+                        ) : (
+                          <Typography variant="caption" color="text.secondary">
+                            —
+                          </Typography>
+                        )}
+                      </TableCell>
+
+                      <TableCell>
+                        {sellerName ? (
+                          <Chip
+                            size="small"
+                            label={sellerName}
+                            variant="outlined"
+                            sx={{ fontSize: '0.75rem', fontWeight: 600, textTransform: 'capitalize' }}
+                          />
+                        ) : (
+                          <Typography variant="caption" color="text.secondary">
+                            —
+                          </Typography>
+                        )}
                       </TableCell>
 
                       <TableCell>
