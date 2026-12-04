@@ -31,8 +31,19 @@ from .serializers import (
     UserSerializer, DeviceSerializer, ShipmentSerializer, SupplierSerializer,
     CustomerSerializer, SaleSerializer, RepairSerializer, SickwReportSerializer,
     OtherGoodsOrderSerializer, PublicOrderTrackingSerializer, EmployeeApplicationSerializer,
-    EmployeeProfileUpdateRequestSerializer, DeviceSaleRequestSerializer, DevicePhotoSerializer
+    EmployeeProfileUpdateRequestSerializer, DeviceSaleRequestSerializer, DevicePhotoSerializer,
+    DeviceAssignmentSerializer
 )
+
+
+def _is_admin_user(user):
+    if not user or not user.is_authenticated:
+        return False
+    return (
+        user.role in [User.Role.ADMIN, User.Role.MANAGER]
+        or user.is_superuser
+        or user.username.lower() in ['jubaer', 'admin']
+    )
 
 class UserViewSet(viewsets.ModelViewSet):
     """API endpoint to list and create system users / employees for device assignment."""
@@ -152,6 +163,44 @@ class UserViewSet(viewsets.ModelViewSet):
                 "message": "Your profile update request has been submitted to Admin for approval. Your changes will reflect once approved.",
                 "request": EmployeeProfileUpdateRequestSerializer(update_req).data
             })
+
+    def create(self, request, *args, **kwargs):
+        if not _is_admin_user(request.user):
+            return Response(
+                {"error": "Only administrators can create employee accounts."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        if not _is_admin_user(request.user):
+            return Response(
+                {"error": "Only administrators can update employee accounts."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        target_user = self.get_object()
+        is_primary_target = target_user.username.lower() in ['jubaer', 'admin'] or target_user.is_superuser
+        if is_primary_target:
+            if request.user.id != target_user.id and not request.user.is_superuser and request.user.username.lower() not in ['jubaer', 'admin']:
+                return Response(
+                    {"error": "Only primary administrators can edit this account."},
+                    status=status.HTTP_403_FORBIDDEN
+                )
+            req_username = request.data.get('username')
+            if req_username is not None and str(req_username).strip() != target_user.username:
+                return Response(
+                    {"error": "Primary administrator username cannot be changed."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            req_role = request.data.get('role')
+            if req_role is not None and req_role != target_user.role:
+                return Response(
+                    {"error": "Primary administrator role cannot be changed."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+        return super().update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
         """
@@ -1294,6 +1343,84 @@ class DeviceViewSet(viewsets.ModelViewSet):
             "success": True,
             "message": "Primary photo updated.",
             "photos": DevicePhotoSerializer(device.photos.all(), many=True).data,
+            "device": DeviceSerializer(device, context={'request': request}).data
+        })
+
+    @action(detail=True, methods=['patch'], url_path=r'assignments/(?P<assignment_id>\d+)')
+    def update_assignment(self, request, pk=None, assignment_id=None):
+        """
+        Updates assigned_date on a specific DeviceAssignment record.
+        Restricted to Admin / Manager users.
+        """
+        user = request.user
+        if not _is_admin_user(user):
+            return Response(
+                {"error": "Only administrators can update device assignment dates."},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        device = self.get_object()
+        try:
+            assignment = device.assignments.get(id=assignment_id)
+        except DeviceAssignment.DoesNotExist:
+            return Response(
+                {"error": "Assignment record not found for this device."},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        raw_date = request.data.get('assigned_date')
+        if not raw_date:
+            return Response(
+                {"error": "assigned_date is required."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        from django.utils.dateparse import parse_date, parse_datetime
+        raw_str = str(raw_date).strip()
+        new_dt = None
+
+        parsed_date = parse_date(raw_str)
+        if parsed_date:
+            new_dt = timezone.make_aware(
+                datetime.datetime.combine(parsed_date, datetime.time(12, 0)),
+                timezone.get_current_timezone()
+            )
+        else:
+            parsed_dt = parse_datetime(raw_str)
+            if parsed_dt:
+                if timezone.is_naive(parsed_dt):
+                    new_dt = timezone.make_aware(parsed_dt, timezone.get_current_timezone())
+                else:
+                    new_dt = parsed_dt
+
+        if not new_dt:
+            return Response(
+                {"error": "Invalid assigned_date format. Expected YYYY-MM-DD or ISO datetime."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        old_local = timezone.localtime(assignment.assigned_date) if assignment.assigned_date else None
+        old_date_str = old_local.strftime('%Y-%m-%d') if old_local else 'None'
+        new_date_str = timezone.localtime(new_dt).strftime('%Y-%m-%d')
+
+        assignment.assigned_date = new_dt
+        assignment.save(update_fields=['assigned_date', 'updated_at'])
+
+        if old_date_str != new_date_str:
+            emp_name = assignment.employee.username if assignment.employee else 'Unknown'
+            DeviceHistory.objects.create(
+                device=device,
+                user=user,
+                action_type='ASSIGNMENT',
+                old_state=f"Assigned Date ({emp_name}): {old_date_str}",
+                new_state=f"Assigned Date ({emp_name}): {new_date_str}"
+            )
+
+        device.refresh_from_db()
+        return Response({
+            "success": True,
+            "message": "Assigned date updated successfully.",
+            "assignment": DeviceAssignmentSerializer(assignment).data,
             "device": DeviceSerializer(device, context={'request': request}).data
         })
 

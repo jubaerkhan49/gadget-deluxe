@@ -28,7 +28,9 @@ import {
   Stack,
   Badge,
   Grid,
-  Divider
+  Divider,
+  MenuItem,
+  InputAdornment
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import PeopleIcon from '@mui/icons-material/People';
@@ -40,12 +42,15 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import BadgeIcon from '@mui/icons-material/Badge';
 import ManageAccountsIcon from '@mui/icons-material/ManageAccounts';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import EditIcon from '@mui/icons-material/Edit';
+import VisibilityIcon from '@mui/icons-material/Visibility';
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import EditNoteIcon from '@mui/icons-material/EditNote';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import SmartphoneIcon from '@mui/icons-material/Smartphone';
 import { useSnackbar } from 'notistack';
-import api, { deviceSaleRequestApi } from '../api/client';
+import api, { deviceSaleRequestApi, userApi } from '../api/client';
 import { apiCache } from '../utils/apiCache';
 import StatusBadge from '../components/common/StatusBadge';
 import VariantBadge from '../components/common/VariantBadge';
@@ -70,6 +75,19 @@ export default function ManageEmployeesDialog({ open, onClose, onEmployeeUpdated
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState({
+    username: '',
+    first_name: '',
+    last_name: '',
+    email: '',
+    phone: '',
+    role: 'EMPLOYEE',
+    password: ''
+  });
+  const [showEditPassword, setShowEditPassword] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
   const [selectedSaleForApproval, setSelectedSaleForApproval] = useState(null);
   const [confirmSaleModalOpen, setConfirmSaleModalOpen] = useState(false);
   const [commissions, setCommissions] = useState({});
@@ -222,6 +240,90 @@ export default function ManageEmployeesDialog({ open, onClose, onEmployeeUpdated
       enqueueSnackbar(msg, { variant: 'error' });
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const openEditEmployee = (emp) => {
+    setEditTarget(emp);
+    setEditForm({
+      username: emp.username || '',
+      first_name: emp.first_name || '',
+      last_name: emp.last_name || '',
+      email: emp.email || '',
+      phone: emp.phone || '',
+      role: emp.role || 'EMPLOYEE',
+      password: ''
+    });
+    setShowEditPassword(false);
+    setEditError('');
+  };
+
+  const handleEditSave = async (e) => {
+    e.preventDefault();
+    if (!editTarget || savingEdit) return;
+
+    const trimmedUsername = editForm.username.trim();
+    if (!trimmedUsername) {
+      setEditError('Username is required.');
+      return;
+    }
+    if (editForm.password && editForm.password.length < 6) {
+      setEditError('New password must be at least 6 characters long.');
+      return;
+    }
+
+    const isPrimaryAdmin =
+      editTarget.username?.toLowerCase() === 'jubaer' ||
+      editTarget.username?.toLowerCase() === 'admin';
+
+    const payload = {
+      first_name: editForm.first_name.trim(),
+      last_name: editForm.last_name.trim(),
+      email: editForm.email.trim().toLowerCase(),
+      phone: editForm.phone.trim()
+    };
+    if (!isPrimaryAdmin) {
+      payload.username = trimmedUsername;
+      payload.role = editForm.role;
+    }
+    if (editForm.password) {
+      payload.password = editForm.password;
+    }
+
+    try {
+      setSavingEdit(true);
+      setEditError('');
+      const res = await userApi.update(editTarget.id, payload);
+      const updatedUser = res.data;
+      setEmployees((prev) => {
+        const next = prev.map((u) => (u.id === updatedUser.id ? { ...u, ...updatedUser } : u));
+        apiCache.set('/api/users/', next);
+        return next;
+      });
+      enqueueSnackbar(`Updated employee @${updatedUser.username || trimmedUsername}.`, { variant: 'success' });
+      setEditTarget(null);
+      fetchEmployees(true);
+      if (onEmployeeUpdated) onEmployeeUpdated();
+    } catch (err) {
+      const data = err.response?.data;
+      let msg = 'Failed to update employee details.';
+      if (data) {
+        if (typeof data.error === 'string') msg = data.error;
+        else if (typeof data.detail === 'string') msg = data.detail;
+        else if (Array.isArray(data.username)) msg = data.username[0];
+        else if (Array.isArray(data.email)) msg = data.email[0];
+        else if (Array.isArray(data.password)) msg = data.password[0];
+        else if (typeof data === 'object') {
+          const firstKey = Object.keys(data)[0];
+          const firstVal = data[firstKey];
+          if (Array.isArray(firstVal)) msg = `${firstKey}: ${firstVal[0]}`;
+          else if (typeof firstVal === 'string') msg = firstVal;
+        }
+      }
+      setEditError(msg);
+      enqueueSnackbar(msg, { variant: 'error' });
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -985,24 +1087,35 @@ export default function ManageEmployeesDialog({ open, onClose, onEmployeeUpdated
                         </Typography>
                       </TableCell>
                       <TableCell align="right">
-                        {emp.username?.toLowerCase() !== 'jubaer' && emp.username?.toLowerCase() !== 'admin' && (
-                          <Tooltip title="Delete Employee & Wipe Image Storage">
+                        <Stack direction="row" spacing={0.5} justifyContent="flex-end" alignItems="center">
+                          <Tooltip title="Edit Employee Info">
                             <IconButton
                               size="small"
-                              color="error"
-                              onClick={() =>
-                                setDeleteTarget({
-                                  type: 'user',
-                                  id: emp.id,
-                                  name: emp.first_name ? `${emp.first_name} ${emp.last_name || ''}` : emp.username,
-                                  username: emp.username
-                                })
-                              }
+                              color="primary"
+                              onClick={() => openEditEmployee(emp)}
                             >
-                              <DeleteOutlineIcon fontSize="small" />
+                              <EditIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
-                        )}
+                          {emp.username?.toLowerCase() !== 'jubaer' && emp.username?.toLowerCase() !== 'admin' && (
+                            <Tooltip title="Delete Employee & Wipe Image Storage">
+                              <IconButton
+                                size="small"
+                                color="error"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    type: 'user',
+                                    id: emp.id,
+                                    name: emp.first_name ? `${emp.first_name} ${emp.last_name || ''}` : emp.username,
+                                    username: emp.username
+                                  })
+                                }
+                              >
+                                <DeleteOutlineIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                        </Stack>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -1241,6 +1354,179 @@ export default function ManageEmployeesDialog({ open, onClose, onEmployeeUpdated
           Close
         </Button>
       </DialogActions>
+
+      {/* Edit Employee Dialog */}
+      <Dialog
+        open={Boolean(editTarget)}
+        onClose={() => !savingEdit && setEditTarget(null)}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{ sx: { borderRadius: 3, p: 0.5 } }}
+      >
+        <form onSubmit={handleEditSave}>
+          <DialogTitle sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', pb: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.2 }}>
+              <ManageAccountsIcon color="primary" />
+              <Box>
+                <Typography variant="h6" fontWeight={800}>
+                  Edit Employee Info
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Update credentials, contact details, or role for @{editTarget?.username}
+                </Typography>
+              </Box>
+            </Box>
+            <IconButton size="small" onClick={() => !savingEdit && setEditTarget(null)}>
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </DialogTitle>
+          <DialogContent dividers>
+            <Stack spacing={2} sx={{ pt: 0.5 }}>
+              {editError && (
+                <Alert severity="error" sx={{ borderRadius: 2 }}>
+                  {editError}
+                </Alert>
+              )}
+
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="First Name"
+                    size="small"
+                    fullWidth
+                    value={editForm.first_name}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, first_name: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Last Name"
+                    size="small"
+                    fullWidth
+                    value={editForm.last_name}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, last_name: e.target.value }))}
+                  />
+                </Grid>
+              </Grid>
+
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Username"
+                    size="small"
+                    fullWidth
+                    required
+                    disabled={
+                      editTarget?.username?.toLowerCase() === 'jubaer' ||
+                      editTarget?.username?.toLowerCase() === 'admin'
+                    }
+                    helperText={
+                      editTarget?.username?.toLowerCase() === 'jubaer' ||
+                      editTarget?.username?.toLowerCase() === 'admin'
+                        ? 'Primary admin username is locked'
+                        : ''
+                    }
+                    value={editForm.username}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, username: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    select
+                    label="Role"
+                    size="small"
+                    fullWidth
+                    disabled={
+                      editTarget?.username?.toLowerCase() === 'jubaer' ||
+                      editTarget?.username?.toLowerCase() === 'admin'
+                    }
+                    helperText={
+                      editTarget?.username?.toLowerCase() === 'jubaer' ||
+                      editTarget?.username?.toLowerCase() === 'admin'
+                        ? 'Primary admin role is locked'
+                        : ''
+                    }
+                    value={editForm.role}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, role: e.target.value }))}
+                  >
+                    <MenuItem value="EMPLOYEE">Employee</MenuItem>
+                    <MenuItem value="MANAGER">Manager</MenuItem>
+                    <MenuItem value="ADMIN">Admin</MenuItem>
+                    <MenuItem value="TECHNICIAN">Technician</MenuItem>
+                    <MenuItem value="READ_ONLY">Read Only</MenuItem>
+                  </TextField>
+                </Grid>
+              </Grid>
+
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Email"
+                    type="email"
+                    size="small"
+                    fullWidth
+                    value={editForm.email}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, email: e.target.value }))}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    label="Phone / Contact"
+                    size="small"
+                    fullWidth
+                    value={editForm.phone}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, phone: e.target.value }))}
+                  />
+                </Grid>
+              </Grid>
+
+              <TextField
+                label="New Password (Optional)"
+                type={showEditPassword ? 'text' : 'password'}
+                size="small"
+                fullWidth
+                value={editForm.password}
+                onChange={(e) => setEditForm((prev) => ({ ...prev, password: e.target.value }))}
+                placeholder="Leave blank to keep current password"
+                helperText="Minimum 6 characters if setting a new password"
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        size="small"
+                        onClick={() => setShowEditPassword((prev) => !prev)}
+                        edge="end"
+                        aria-label="toggle password visibility"
+                      >
+                        {showEditPassword ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+                      </IconButton>
+                    </InputAdornment>
+                  )
+                }}
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, py: 2 }}>
+            <Button
+              onClick={() => setEditTarget(null)}
+              disabled={savingEdit}
+              color="inherit"
+              sx={{ borderRadius: 2, textTransform: 'none' }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={savingEdit}
+              startIcon={savingEdit ? <CircularProgress size={16} color="inherit" /> : <CheckCircleIcon />}
+              sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 700 }}
+            >
+              {savingEdit ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
 
       {/* Delete Confirmation Dialog */}
       <Dialog

@@ -111,6 +111,7 @@ export const deviceApi = {
   }),
   deletePhoto: (deviceId, photoId) => api.delete(`/api/devices/${deviceId}/photos/${photoId}/`),
   setPrimaryPhoto: (deviceId, photoId) => api.post(`/api/devices/${deviceId}/photos/${photoId}/set-primary/`),
+  updateAssignment: (deviceId, assignmentId, data) => api.patch(`/api/devices/${deviceId}/assignments/${assignmentId}/`, data),
 };
 
 export const deviceSaleRequestApi = {
@@ -161,6 +162,7 @@ export const repairApi = {
 export const userApi = {
   getAll: (params) => api.get('/api/users/', { params }),
   create: (data) => api.post('/api/users/', data),
+  update: (id, data) => api.patch(`/api/users/${id}/`, data),
   changePassword: (data) => api.post('/api/users/change-password/', data),
   updateProfile: (data) => api.post('/api/users/update-profile/', data),
 };

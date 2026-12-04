@@ -122,6 +122,16 @@ export default function DeviceDetailDrawer({
   const [loadingBalance, setLoadingBalance] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [resettingSickw, setResettingSickw] = useState(false);
+  const [editingAssignmentId, setEditingAssignmentId] = useState(null);
+  const [editingAssignedDate, setEditingAssignedDate] = useState('');
+  const [savingAssignmentDate, setSavingAssignmentDate] = useState(false);
+
+  useEffect(() => {
+    if (!open || !device?.id) {
+      setEditingAssignmentId(null);
+      setEditingAssignedDate('');
+    }
+  }, [open, device?.id]);
 
   const loadSickwBalance = async () => {
     try {
@@ -296,6 +306,54 @@ export default function DeviceDetailDrawer({
     }
   };
 
+  const toDateInputValue = (val) => {
+    if (!val) return '';
+    const str = String(val).trim();
+    const isoMatch = /^(\d{4}-\d{2}-\d{2})/.exec(str);
+    if (isoMatch) return isoMatch[1];
+    const parsed = new Date(val);
+    if (Number.isNaN(parsed.getTime())) return '';
+    const year = parsed.getFullYear();
+    const month = String(parsed.getMonth() + 1).padStart(2, '0');
+    const day = String(parsed.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const handleStartEditAssignmentDate = (assignment) => {
+    setEditingAssignmentId(assignment.id);
+    setEditingAssignedDate(toDateInputValue(assignment.assigned_date));
+  };
+
+  const handleCancelEditAssignmentDate = () => {
+    setEditingAssignmentId(null);
+    setEditingAssignedDate('');
+  };
+
+  const handleSaveAssignmentDate = async (assignmentId) => {
+    const targetDevice = activeDevice || device;
+    if (!targetDevice?.id || !editingAssignedDate || savingAssignmentDate) return;
+    try {
+      setSavingAssignmentDate(true);
+      const res = await deviceApi.updateAssignment(targetDevice.id, assignmentId, {
+        assigned_date: editingAssignedDate
+      });
+      if (res.data?.device) {
+        setActiveDevice(res.data.device);
+        if (onDeviceUpdated) onDeviceUpdated(res.data.device);
+      }
+      enqueueSnackbar(res.data?.message || 'Assigned date updated successfully', { variant: 'success' });
+      setEditingAssignmentId(null);
+      setEditingAssignedDate('');
+    } catch (err) {
+      enqueueSnackbar(
+        err.response?.data?.error || err.response?.data?.detail || 'Failed to update assigned date',
+        { variant: 'error' }
+      );
+    } finally {
+      setSavingAssignmentDate(false);
+    }
+  };
+
   const handleDelete = async () => {
     try {
       setDeleting(true);
@@ -319,12 +377,13 @@ export default function DeviceDetailDrawer({
     ? formatNumber(device.selling_price)
     : '—';
 
-  const assignments = device?.assignments || [];
-  const history = device?.history || [];
-  const repairs = device?.repairs || [];
-  const sales = device?.sales || [];
-  const sickwReports = device?.sickw_reports || [];
-  const notes = device?.device_notes || [];
+  const currentDevice = activeDevice || device;
+  const assignments = currentDevice?.assignments || [];
+  const history = currentDevice?.history || [];
+  const repairs = currentDevice?.repairs || [];
+  const sales = currentDevice?.sales || [];
+  const sickwReports = currentDevice?.sickw_reports || [];
+  const notes = currentDevice?.device_notes || [];
 
   const hasRun103 = sickwReports.some((r) => String(r.service_id) === '103') || Boolean(device?.sim_lock_status);
   const canViewSickwTab = isAdmin || hasRun103;
@@ -1071,9 +1130,82 @@ export default function DeviceDetailDrawer({
                             )}
                           </TableCell>
                           <TableCell>
-                            <Typography variant="body2">
-                              {a.assigned_date ? formatDate(a.assigned_date) : '—'}
-                            </Typography>
+                            {editingAssignmentId === a.id ? (
+                              <Stack direction="row" spacing={0.5} alignItems="center">
+                                <TextField
+                                  type="date"
+                                  size="small"
+                                  value={editingAssignedDate}
+                                  onChange={(e) => setEditingAssignedDate(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleSaveAssignmentDate(a.id);
+                                    if (e.key === 'Escape') handleCancelEditAssignmentDate();
+                                  }}
+                                  disabled={savingAssignmentDate}
+                                  InputLabelProps={{ shrink: true }}
+                                  sx={{
+                                    width: 145,
+                                    '& .MuiOutlinedInput-root': {
+                                      height: 30,
+                                      fontSize: '0.8rem',
+                                      borderRadius: 1.5
+                                    },
+                                    '& .MuiInputBase-input': {
+                                      py: 0.3,
+                                      px: 0.8
+                                    }
+                                  }}
+                                />
+                                <Tooltip title="Save Assigned Date">
+                                  <span>
+                                    <IconButton
+                                      size="small"
+                                      color="primary"
+                                      disabled={savingAssignmentDate || !editingAssignedDate}
+                                      onClick={() => handleSaveAssignmentDate(a.id)}
+                                    >
+                                      {savingAssignmentDate ? (
+                                        <CircularProgress size={16} />
+                                      ) : (
+                                        <CheckmarkIcon fontSize="small" />
+                                      )}
+                                    </IconButton>
+                                  </span>
+                                </Tooltip>
+                                <Tooltip title="Cancel">
+                                  <span>
+                                    <IconButton
+                                      size="small"
+                                      disabled={savingAssignmentDate}
+                                      onClick={handleCancelEditAssignmentDate}
+                                    >
+                                      <CloseIcon fontSize="small" />
+                                    </IconButton>
+                                  </span>
+                                </Tooltip>
+                              </Stack>
+                            ) : (
+                              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                                <Typography variant="body2">
+                                  {a.assigned_date ? formatDate(a.assigned_date) : '—'}
+                                </Typography>
+                                {isAdmin && (
+                                  <Tooltip title="Change Assigned Date">
+                                    <IconButton
+                                      size="small"
+                                      onClick={() => handleStartEditAssignmentDate(a)}
+                                      sx={{
+                                        p: 0.4,
+                                        color: 'text.secondary',
+                                        '&:hover': { color: 'primary.main' }
+                                      }}
+                                    >
+                                      <EditIcon sx={{ fontSize: 15 }} />
+                                    </IconButton>
+                                  </Tooltip>
+                                )}
+                              </Box>
+                            )}
                           </TableCell>
                           <TableCell>
                             <Typography variant="body2">

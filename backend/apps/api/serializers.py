@@ -32,6 +32,43 @@ class UserSerializer(serializers.ModelSerializer):
         user.save()
         return user
 
+    def update(self, instance, validated_data):
+        password = validated_data.pop('password', None)
+
+        if 'username' in validated_data:
+            new_username = (validated_data['username'] or '').strip()
+            if not new_username:
+                raise serializers.ValidationError({'username': 'Username cannot be empty.'})
+            if User.objects.filter(username__iexact=new_username).exclude(pk=instance.pk).exists():
+                raise serializers.ValidationError({'username': 'A user with this username already exists.'})
+            validated_data['username'] = new_username
+
+        if 'email' in validated_data:
+            new_email = (validated_data['email'] or '').strip().lower()
+            if new_email and User.objects.filter(email__iexact=new_email).exclude(pk=instance.pk).exists():
+                raise serializers.ValidationError({'email': 'A user with this email address already exists.'})
+            validated_data['email'] = new_email
+
+        if 'first_name' in validated_data and validated_data['first_name'] is not None:
+            validated_data['first_name'] = validated_data['first_name'].strip()
+        if 'last_name' in validated_data and validated_data['last_name'] is not None:
+            validated_data['last_name'] = validated_data['last_name'].strip()
+        if 'phone' in validated_data and validated_data['phone'] is not None:
+            validated_data['phone'] = validated_data['phone'].strip()
+
+        if password is not None and password != '':
+            if len(password) < 6:
+                raise serializers.ValidationError({'password': 'Password must be at least 6 characters long.'})
+
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+
+        if password is not None and password != '':
+            instance.set_password(password)
+
+        instance.save()
+        return instance
+
 class EmployeeProfileUpdateRequestSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True)
     current_first_name = serializers.CharField(source='user.first_name', read_only=True)
