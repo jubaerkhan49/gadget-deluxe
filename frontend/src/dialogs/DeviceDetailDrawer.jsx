@@ -66,7 +66,7 @@ import {
   AccountBalanceWallet as BalanceIcon
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
-import { formatNumber, formatDate } from '../utils/formatters';
+import { formatNumber, formatDate, formatDateTime } from '../utils/formatters';
 import { deviceApi, userApi } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/common/StatusBadge';
@@ -385,6 +385,141 @@ export default function DeviceDetailDrawer({
   const sickwReports = currentDevice?.sickw_reports || [];
   const notes = currentDevice?.device_notes || [];
 
+  const toActivitySortTime = (val) => {
+    if (!val) return 0;
+    const str = String(val).trim();
+    const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
+    if (dateOnlyMatch) {
+      return new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]), 12, 0, 0).getTime();
+    }
+    const ts = new Date(str).getTime();
+    return Number.isNaN(ts) ? 0 : ts;
+  };
+
+  const activityLogItems = (() => {
+    const items = [];
+
+    if (currentDevice?.shipment_receive_date_cn) {
+      const cnDetails = [
+        currentDevice.shipment_supplier ? `Supplier: ${currentDevice.shipment_supplier}` : null,
+        currentDevice.shipment_agent ? `Agent: ${currentDevice.shipment_agent}` : null,
+        currentDevice.shipment_tracking ? `Tracking: ${currentDevice.shipment_tracking}` : null
+      ].filter(Boolean);
+
+      items.push({
+        id: 'milestone-cn',
+        badge: 'RECEIVED IN CN',
+        badgeColor: '#0284c7',
+        badgeBg: 'rgba(2, 132, 199, 0.12)',
+        date: currentDevice.shipment_receive_date_cn,
+        isDateOnly: true,
+        sortTime: toActivitySortTime(currentDevice.shipment_receive_date_cn),
+        title: 'Device Received in China',
+        subtitle: cnDetails.length > 0 ? cnDetails.join(' • ') : 'Logged via shipment intake'
+      });
+    }
+
+    if (currentDevice?.received_date_bd) {
+      items.push({
+        id: 'milestone-bd',
+        badge: 'RECEIVED IN BD',
+        badgeColor: '#7C3AED',
+        badgeBg: 'rgba(124, 58, 237, 0.12)',
+        date: currentDevice.received_date_bd,
+        isDateOnly: true,
+        sortTime: toActivitySortTime(currentDevice.received_date_bd),
+        title: 'Device Received in Bangladesh',
+        subtitle: 'Arrived in Bangladesh inventory'
+      });
+    }
+
+    assignments.forEach((a) => {
+      const empLabel =
+        a.employee_name && a.employee_name !== a.employee_username
+          ? `${a.employee_name} (@${a.employee_username})`
+          : `@${a.employee_username || 'Staff'}`;
+      const details = [
+        a.is_active ? 'Status: Active Custody' : 'Status: Returned',
+        a.returned_date ? `Returned: ${formatDate(a.returned_date)}` : null,
+        a.notes || null
+      ].filter(Boolean);
+
+      items.push({
+        id: `assign-${a.id}`,
+        badge: 'ASSIGNMENT',
+        badgeColor: '#2563EB',
+        badgeBg: 'rgba(37, 99, 235, 0.12)',
+        date: a.assigned_date || a.created_at,
+        isDateOnly: true,
+        sortTime: toActivitySortTime(a.assigned_date || a.created_at),
+        title: `Assigned to ${empLabel}`,
+        subtitle: details.join(' • ')
+      });
+    });
+
+    repairs.forEach((r) => {
+      const details = [
+        r.status_display || r.status ? `Status: ${r.status_display || r.status}` : null,
+        r.returned_date ? `Returned: ${formatDate(r.returned_date)}` : null,
+        `Cost: ${r.repair_cost ? `${formatNumber(r.repair_cost)} BDT` : '0 BDT'}`
+      ].filter(Boolean);
+
+      items.push({
+        id: `repair-${r.id}`,
+        badge: 'REPAIR',
+        badgeColor: '#D97706',
+        badgeBg: 'rgba(245, 158, 11, 0.15)',
+        date: r.sent_date || r.created_at,
+        isDateOnly: true,
+        sortTime: toActivitySortTime(r.sent_date || r.created_at),
+        title: `${r.repair_center || 'Service Lab'} — ${r.issue_description || 'Repair record'}`,
+        subtitle: details.join(' • ')
+      });
+    });
+
+    sales.forEach((s) => {
+      const details = [
+        `Customer: ${s.customer_name || 'Walk-in Customer'}`,
+        `Sold By: ${s.sold_by || s.seller_name || '—'}`,
+        s.selling_price !== null && s.selling_price !== undefined ? `Price: ${formatNumber(s.selling_price)} BDT` : null,
+        s.profit !== null && s.profit !== undefined ? `Profit: ${formatNumber(s.profit)} BDT` : null
+      ].filter(Boolean);
+
+      items.push({
+        id: `sale-${s.id}`,
+        badge: 'SALE',
+        badgeColor: '#059669',
+        badgeBg: 'rgba(16, 185, 129, 0.12)',
+        date: s.sale_date || s.created_at,
+        isDateOnly: true,
+        sortTime: toActivitySortTime(s.sale_date || s.created_at),
+        title: `Sold (${s.invoice_number || `Sale #${s.id}`})`,
+        subtitle: details.join(' • ')
+      });
+    });
+
+    history.forEach((h, idx) => {
+      const meta = [
+        h.old_state ? `Previous: ${h.old_state}` : null,
+        `By: ${h.user_name || 'System'}`
+      ].filter(Boolean);
+
+      items.push({
+        id: `history-${h.id || idx}`,
+        badge: h.action_type || 'UPDATE',
+        badgeColor: '#475569',
+        badgeBg: 'rgba(100, 116, 139, 0.12)',
+        date: h.created_at,
+        isDateOnly: false,
+        sortTime: toActivitySortTime(h.created_at),
+        title: h.new_state || 'Updated',
+        subtitle: meta.join(' • ')
+      });
+    });
+
+    return items.sort((a, b) => b.sortTime - a.sortTime);
+  })();
+
   const hasRun103 = sickwReports.some((r) => String(r.service_id) === '103') || Boolean(device?.sim_lock_status);
   const canViewSickwTab = isAdmin || hasRun103;
 
@@ -525,13 +660,13 @@ export default function DeviceDetailDrawer({
 
               {isAdmin && (
                 <Tab
-                  value={3}
-                  icon={<RepairIcon sx={{ fontSize: 17 }} />}
+                  value={2}
+                  icon={<TimelineIcon sx={{ fontSize: 17 }} />}
                   iconPosition="start"
                   label={
                     <Box sx={{ display: 'inline-flex', alignItems: 'center' }}>
-                      Repairs
-                      {repairs.length > 0 && (
+                      Activity Log
+                      {activityLogItems.length > 0 && (
                         <Box
                           component="span"
                           sx={{
@@ -543,14 +678,14 @@ export default function DeviceDetailDrawer({
                             display: 'inline-flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            bgcolor: currentTab === 3 ? '#F59E0B' : 'rgba(245, 158, 11, 0.15)',
-                            color: currentTab === 3 ? '#ffffff' : '#D97706',
+                            bgcolor: currentTab === 2 ? '#F59E0B' : 'rgba(245, 158, 11, 0.15)',
+                            color: currentTab === 2 ? '#ffffff' : '#D97706',
                             fontSize: '0.72rem',
                             fontWeight: 700,
                             lineHeight: 1
                           }}
                         >
-                          {repairs.length}
+                          {activityLogItems.length}
                         </Box>
                       )}
                     </Box>
@@ -1243,102 +1378,108 @@ export default function DeviceDetailDrawer({
             </Box>
           )}
 
-          {/* TAB 2: ACTIVITY TIMELINE */}
+          {/* TAB 2: ACTIVITY LOG */}
           {currentTab === 2 && (
             <Box>
               <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                Activity & Audit Timeline
+                Activity Log
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Chronological log of all system status updates, edits, and assignments
+                Complete lifecycle log of China receipt, BD arrival, assignments, repairs, sales, and system edits
               </Typography>
 
-              {history.length === 0 ? (
+              {/* Key Lifecycle Milestones Summary */}
+              <Grid container spacing={1.25} sx={{ mb: 2.5 }}>
+                <Grid item xs={6} sm={4} md={2.4}>
+                  <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 2, height: '100%' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={600} display="block">
+                      Received (CN)
+                    </Typography>
+                    <Typography variant="body2" fontWeight={700} sx={{ mt: 0.3 }}>
+                      {currentDevice?.shipment_receive_date_cn ? formatDate(currentDevice.shipment_receive_date_cn) : '—'}
+                    </Typography>
+                  </Paper>
+                </Grid>
+                <Grid item xs={6} sm={4} md={2.4}>
+                  <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 2, height: '100%' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={600} display="block">
+                      Received (BD)
+                    </Typography>
+                    <Typography variant="body2" fontWeight={700} sx={{ mt: 0.3 }}>
+                      {currentDevice?.received_date_bd ? formatDate(currentDevice.received_date_bd) : '—'}
+                    </Typography>
+                  </Paper>
+                </Grid>
+                <Grid item xs={4} sm={4} md={2.4}>
+                  <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 2, height: '100%' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={600} display="block">
+                      Assignments
+                    </Typography>
+                    <Typography variant="body2" fontWeight={700} color="primary.main" sx={{ mt: 0.3 }}>
+                      {assignments.length}
+                    </Typography>
+                  </Paper>
+                </Grid>
+                <Grid item xs={4} sm={6} md={2.4}>
+                  <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 2, height: '100%' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={600} display="block">
+                      Repairs
+                    </Typography>
+                    <Typography variant="body2" fontWeight={700} sx={{ mt: 0.3, color: '#D97706' }}>
+                      {repairs.length}
+                    </Typography>
+                  </Paper>
+                </Grid>
+                <Grid item xs={4} sm={6} md={2.4}>
+                  <Paper variant="outlined" sx={{ p: 1.25, borderRadius: 2, height: '100%' }}>
+                    <Typography variant="caption" color="text.secondary" fontWeight={600} display="block">
+                      Sale Date
+                    </Typography>
+                    <Typography variant="body2" fontWeight={700} color="success.main" sx={{ mt: 0.3 }}>
+                      {sales.length > 0 ? formatDate(sales[0].sale_date || sales[0].created_at) : '—'}
+                    </Typography>
+                  </Paper>
+                </Grid>
+              </Grid>
+
+              {activityLogItems.length === 0 ? (
                 <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', borderRadius: 2 }}>
                   <Typography color="text.secondary">
-                    No activity timeline records available for this unit.
+                    No activity log records available for this unit yet.
                   </Typography>
                 </Paper>
               ) : (
-                <Stack spacing={2}>
-                  {history.map((h, idx) => (
-                    <Paper key={h.id || idx} variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                <Stack spacing={1.5}>
+                  {activityLogItems.map((item) => (
+                    <Paper key={item.id} variant="outlined" sx={{ p: 1.75, borderRadius: 2 }}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: 0.8, flexWrap: 'wrap' }}>
                         <Chip
                           size="small"
-                          label={h.action_type || 'UPDATE'}
-                          color="primary"
-                          variant="outlined"
-                          sx={{ fontWeight: 700, fontSize: '0.75rem' }}
+                          label={item.badge}
+                          sx={{
+                            fontWeight: 700,
+                            fontSize: '0.72rem',
+                            bgcolor: item.badgeBg,
+                            color: item.badgeColor,
+                            border: 'none'
+                          }}
                         />
-                        <Typography variant="caption" color="text.secondary">
-                          {h.created_at ? new Date(h.created_at).toLocaleString() : '—'}
+                        <Typography variant="caption" color="text.secondary" fontWeight={500}>
+                          {item.date
+                            ? item.isDateOnly
+                              ? formatDate(item.date)
+                              : formatDateTime(item.date)
+                            : '—'}
                         </Typography>
                       </Box>
-                      <Typography variant="body2" fontWeight={600}>
-                        {h.new_state || 'Updated'}
+                      <Typography variant="body2" fontWeight={700}>
+                        {item.title}
                       </Typography>
-                      {h.old_state && (
-                        <Typography variant="caption" color="text.secondary" display="block">
-                          Previous: {h.old_state}
+                      {item.subtitle && (
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>
+                          {item.subtitle}
                         </Typography>
                       )}
-                      <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
-                        By: <strong>{h.user_name || 'System'}</strong>
-                      </Typography>
-                    </Paper>
-                  ))}
-                </Stack>
-              )}
-            </Box>
-          )}
-
-          {/* TAB 3: REPAIR HISTORY */}
-          {currentTab === 3 && (
-            <Box>
-              <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                Device Repair Records
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Service history, hardware replacement logs, and workshop costs
-              </Typography>
-
-              {repairs.length === 0 ? (
-                <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', borderRadius: 2 }}>
-                  <Typography color="text.secondary">
-                    No repair logs on file for this device.
-                  </Typography>
-                </Paper>
-              ) : (
-                <Stack spacing={2}>
-                  {repairs.map((r) => (
-                    <Paper key={r.id} variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
-                        <Typography variant="body2" fontWeight={700}>
-                          {r.repair_center || 'Service Lab'}
-                        </Typography>
-                        <Chip size="small" label={r.status_display || r.status} color="warning" sx={{ fontWeight: 700 }} />
-                      </Box>
-                      <Typography variant="body2" color="text.primary">
-                        {r.issue_description}
-                      </Typography>
-                      <Divider sx={{ my: 1 }} />
-                      <Grid container spacing={1}>
-                        <Grid item xs={4}>
-                          <Typography variant="caption" color="text.secondary">Sent Date</Typography>
-                          <Typography variant="body2">{r.sent_date ? formatDate(r.sent_date) : '—'}</Typography>
-                        </Grid>
-                        <Grid item xs={4}>
-                          <Typography variant="caption" color="text.secondary">Return Date</Typography>
-                          <Typography variant="body2">{r.returned_date ? formatDate(r.returned_date) : '—'}</Typography>
-                        </Grid>
-                        <Grid item xs={4}>
-                          <Typography variant="caption" color="text.secondary">Repair Cost</Typography>
-                          <Typography variant="body2" fontWeight={700} color="error.main">
-                            {r.repair_cost ? `${formatNumber(r.repair_cost)} BDT` : '0 BDT'}
-                          </Typography>
-                        </Grid>
-                      </Grid>
                     </Paper>
                   ))}
                 </Stack>
