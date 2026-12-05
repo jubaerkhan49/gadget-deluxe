@@ -503,13 +503,55 @@ export default function DeviceDetailDrawer({
       });
     });
 
-    history.forEach((h, idx) => {
+    const photoUploadRegex = /^Uploaded\s+(\d+)\s+device photo\(s\)\s+by\s+@?([^\s.]+)\.?$/i;
+    const sortedHistory = [...history].sort(
+      (a, b) => toActivitySortTime(b.created_at) - toActivitySortTime(a.created_at)
+    );
+    const collapsedHistory = [];
+
+    sortedHistory.forEach((h, idx) => {
+      const stateText = (h.new_state || '').trim();
+      const photoMatch = h.action_type === 'STATUS_UPDATE' ? photoUploadRegex.exec(stateText) : null;
+
+      if (photoMatch) {
+        const count = parseInt(photoMatch[1], 10) || 1;
+        const uploader = h.user_name || photoMatch[2] || 'Admin';
+        const prev = collapsedHistory[collapsedHistory.length - 1];
+        const eventTime = toActivitySortTime(h.created_at);
+
+        if (prev && prev._isPhotoUploadGroup && prev._uploader.toLowerCase() === uploader.toLowerCase()) {
+          prev._photoCount += count;
+          if (eventTime > prev.sortTime) {
+            prev.sortTime = eventTime;
+            prev.date = h.created_at;
+          }
+          prev.title = `Uploaded ${prev._photoCount} device photo(s) by @${prev._uploader}.`;
+          return;
+        }
+
+        collapsedHistory.push({
+          id: `history-${h.id || idx}`,
+          badge: h.action_type || 'STATUS_UPDATE',
+          badgeColor: '#475569',
+          badgeBg: 'rgba(100, 116, 139, 0.12)',
+          date: h.created_at,
+          isDateOnly: false,
+          sortTime: eventTime,
+          title: `Uploaded ${count} device photo(s) by @${uploader}.`,
+          subtitle: `By: ${uploader}`,
+          _isPhotoUploadGroup: true,
+          _uploader: uploader,
+          _photoCount: count
+        });
+        return;
+      }
+
       const meta = [
         h.old_state ? `Previous: ${h.old_state}` : null,
         `By: ${h.user_name || 'System'}`
       ].filter(Boolean);
 
-      items.push({
+      collapsedHistory.push({
         id: `history-${h.id || idx}`,
         badge: h.action_type || 'UPDATE',
         badgeColor: '#475569',
@@ -521,6 +563,8 @@ export default function DeviceDetailDrawer({
         subtitle: meta.join(' • ')
       });
     });
+
+    items.push(...collapsedHistory);
 
     return items.sort((a, b) => b.sortTime - a.sortTime);
   })();
