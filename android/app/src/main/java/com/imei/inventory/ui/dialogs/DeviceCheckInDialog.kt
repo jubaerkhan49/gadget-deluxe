@@ -481,7 +481,7 @@ fun DeviceCheckInDialog(
                                 Text("Received Date (CN):", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Text(
-                                text = device.shipmentReceiveDateCn ?: "Pending",
+                                text = formatDateToDDMMYYYY(device.shipmentReceiveDateCn, "Pending"),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
