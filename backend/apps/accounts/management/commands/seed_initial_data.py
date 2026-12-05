@@ -13,7 +13,7 @@ class Command(BaseCommand):
             {'username': admin_username, 'first_name': 'Administrator', 'last_name': '', 'role': User.Role.ADMIN, 'email': 'admin@gadgetdeluxe.local', 'is_superuser': True, 'is_staff': True},
             {'username': 'ashraf', 'first_name': 'Ashraf', 'last_name': 'Employee', 'role': User.Role.EMPLOYEE, 'employee_code': 'EMP001'},
             {'username': 'emon', 'first_name': 'Emon', 'last_name': 'Employee', 'role': User.Role.EMPLOYEE, 'employee_code': 'EMP002'},
-            {'username': 'ochi', 'first_name': 'Ochi', 'last_name': 'Employee', 'role': User.Role.EMPLOYEE, 'employee_code': 'EMP003'},
+            {'username': 'ochiu', 'first_name': 'Ochiu', 'last_name': 'Employee', 'role': User.Role.EMPLOYEE, 'employee_code': 'EMP003'},
         ]
 
         for emp_data in employees:

@@ -47,7 +47,7 @@ u.save()
 print('Admin user configured successfully')
 
 employees = {
-    'ochi': ('Ochi#GD789!', 'Ochi'),
+    'ochiu': ('Ochi#GD789!', 'Ochiu'),
     'ashraf': ('Ashraf#GD456!', 'Ashraf'),
     'emon': ('Emon#GD123!', 'Emon')
 }

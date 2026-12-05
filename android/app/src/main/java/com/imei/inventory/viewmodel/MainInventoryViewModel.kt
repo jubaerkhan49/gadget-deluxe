@@ -126,7 +126,10 @@ class MainInventoryViewModel : ViewModel() {
         val cachedRepairs = cache.getRepairs()
         if (cachedRepairs.isNotEmpty()) _repairs.value = cachedRepairs
 
-        val cachedUsers = cache.getUsers()
+        val cachedUsers = cache.getUsers().filter {
+            !it.username.equals("admin", ignoreCase = true) &&
+            !it.username.equals("ochi", ignoreCase = true)
+        }
         if (cachedUsers.isNotEmpty()) _users.value = cachedUsers
 
         val cachedAnalytics = cache.getAnalytics()
@@ -316,6 +319,19 @@ class MainInventoryViewModel : ViewModel() {
                         }
                     }
 
+                    // 5. Refresh users list
+                    val usersRes = ApiClient.apiService.getUsers(bearer)
+                    if (usersRes.isSuccessful && usersRes.body() != null) {
+                        val usersList = usersRes.body()!!.results.filter {
+                            !it.username.equals("admin", ignoreCase = true) &&
+                            !it.username.equals("ochi", ignoreCase = true)
+                        }
+                        if (_users.value != usersList) {
+                            _users.value = usersList
+                            localDataCache?.saveUsers(usersList)
+                        }
+                    }
+
                     localDataCache?.setLastSyncTime()
                 } catch (e: Exception) {
                     // silent background sync
@@ -391,7 +407,10 @@ class MainInventoryViewModel : ViewModel() {
             try {
                 val response = ApiClient.apiService.getUsers("Bearer $token")
                 if (response.isSuccessful && response.body() != null) {
-                    val usersList = response.body()!!.results.filter { !it.username.equals("admin", ignoreCase = true) }
+                    val usersList = response.body()!!.results.filter {
+                        !it.username.equals("admin", ignoreCase = true) &&
+                        !it.username.equals("ochi", ignoreCase = true)
+                    }
                     _users.value = usersList
                     localDataCache?.saveUsers(usersList)
                 }

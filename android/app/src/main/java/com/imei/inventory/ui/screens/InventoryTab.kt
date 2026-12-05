@@ -79,7 +79,11 @@ fun InventoryTab(
     // Distinct owners extracted dynamically
     val ownerOptions = remember(devices) {
         devices.mapNotNull { it.currentOwnerName?.trim() }
-            .filter { it.isNotBlank() && !it.equals("admin", ignoreCase = true) }
+            .filter {
+                it.isNotBlank() &&
+                !it.equals("admin", ignoreCase = true) &&
+                !it.equals("ochi", ignoreCase = true)
+            }
             .distinct()
             .sorted()
     }
@@ -484,6 +488,28 @@ fun CompactDeviceCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     VariantBadge(device.variant)
                     StatusBadge(device.currentStatus, device.statusDisplay)
+                }
+            }
+
+            if (!device.color.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Color:",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = device.color,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
                 }
             }
 

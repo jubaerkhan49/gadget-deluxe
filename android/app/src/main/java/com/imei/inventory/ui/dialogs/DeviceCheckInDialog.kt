@@ -382,11 +382,14 @@ fun DeviceCheckInDialog(
                                         } else {
                                             listOf(
                                                 UserDto(id = 1, username = "jubaer", role = "ADMIN"),
-                                                UserDto(id = 2, username = "ochi", role = "EMPLOYEE"),
+                                                UserDto(id = 2, username = "ochiu", role = "EMPLOYEE"),
                                                 UserDto(id = 3, username = "ashraf", role = "EMPLOYEE"),
                                                 UserDto(id = 4, username = "emon", role = "EMPLOYEE")
                                             )
-                                        }).filter { !it.username.equals("admin", ignoreCase = true) }
+                                        }).filter {
+                                            !it.username.equals("admin", ignoreCase = true) &&
+                                            !it.username.equals("ochi", ignoreCase = true)
+                                        }
 
                                         availableUsers.forEach { user ->
                                             DropdownMenuItem(
@@ -645,11 +648,14 @@ fun DeviceCheckInDialog(
                             } else {
                                 listOf(
                                     UserDto(id = 1, username = "jubaer", role = "ADMIN"),
-                                    UserDto(id = 2, username = "ochi", role = "EMPLOYEE"),
+                                    UserDto(id = 2, username = "ochiu", role = "EMPLOYEE"),
                                     UserDto(id = 3, username = "ashraf", role = "EMPLOYEE"),
                                     UserDto(id = 4, username = "emon", role = "EMPLOYEE")
                                 )
-                            }).filter { !it.username.equals("admin", ignoreCase = true) }
+                            }).filter {
+                                !it.username.equals("admin", ignoreCase = true) &&
+                                !it.username.equals("ochi", ignoreCase = true)
+                            }
 
                             availableUsers.forEach { user ->
                                 DropdownMenuItem(

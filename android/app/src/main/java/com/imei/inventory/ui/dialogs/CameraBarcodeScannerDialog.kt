@@ -59,7 +59,24 @@ data class ScannedBarcodeResult(
     val primaryImei: String,
     val secondaryImei: String? = null,
     val eid: String? = null,
-    val rawText: String
+    val rawText: String,
+    val isExplicitPrimary: Boolean = false
+)
+
+data class OcrLineInfo(
+    val text: String,
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0
+)
+
+data class BarcodeInfo(
+    val rawValue: String,
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0
 )
 
 /**
@@ -177,224 +194,301 @@ fun meidToImei15(meid14: String): String {
 }
 
 /**
- * STRICT Primary IMEI OCR Parser.
- * Strictly captures ONLY the Primary IMEI.
+ * STRICT Primary IMEI1-only Parser & Spatial Barcode Arbitrator.
+ * Strictly captures ONLY Primary IMEI1.
  * Explicitly rejects and blacklists:
- * - IMEI2 / Secondary / eSIM
- * - EID (20-32 digits)
- * - ICCID (19-20 digits)
- * Handles both labeled ("IMEI: 35...", "IMEI 35...") and plain unlabeled 15-digit numbers,
- * as well as spaced formats ("35 737082 940705 1").
+ * - IMEI2 / Secondary / eSIM / Digital SIM / Available SIM (same line, same row, or label above)
+ * - EID / ICCID / SEID / UDID / ECID / Serial / Model / Part No
+ * - Non-Luhn 15-digit numbers and >15-digit numbers
  */
-fun parseVisionText(visionText: Text): ScannedBarcodeResult? {
-    val fullRawText = visionText.text
-    if (fullRawText.isBlank()) return null
+private enum class LabelKind { PRIMARY, SECONDARY, NON_IMEI, MEID }
 
-    val forbiddenImeis = mutableSetOf<String>()
+private data class DetectedLabel(
+    val line: OcrLineInfo,
+    val kind: LabelKind,
+    val startIdx: Int
+)
 
-    data class CandidateItem(
-        val imei: String,
-        val top: Int,
-        val isExplicitPrimary: Boolean,
-        val isValidLuhn: Boolean
-    )
+private val SECONDARY_LABEL_REGEX = Regex(
+    """(?i)(?:^|[^a-z0-9])(IMEI\s*2|IMEI2|IMEI\s*\(2\)|2\.\s*IMEI|2nd\s*IMEI|Secondary(?:\s*IMEI)?|eSIM|Digital\s*SIM|Available\s*SIM)(?:[^a-z0-9]|$)"""
+)
+private val NON_IMEI_LABEL_REGEX = Regex(
+    """(?i)(?:^|[^a-z0-9])(EID|ICCID|SEID|UDID|ECID|S\s*/?\s*N|Serial(?:\s*No\.?)?|Part\s*No\.?|Model(?:\s*No\.?)?|Wi-?Fi|Bluetooth)(?:[^a-z0-9]|$)"""
+)
+private val PRIMARY_LABEL_REGEX = Regex(
+    """(?i)(?:^|[^a-z0-9])(Primary\s*IMEI|IMEI\s*1|IMEI1|IMEI\s*\(1\)|1\.\s*IMEI|IMEI)(?:[^a-z0-9]|$)"""
+)
+private val MEID_LABEL_REGEX = Regex(
+    """(?i)(?:^|[^a-z0-9])MEID(?:[^a-z0-9]|$)"""
+)
+private val IMEI_NUMBER_TOKEN_REGEX = Regex(
+    """(?<!\d)(?:\d{15}|\d{2}[\s.-]+\d{6}[\s.-]+\d{6}[\s.-]+\d|\d{6}[\s.-]+\d{6}[\s.-]+\d{3}|\d{3,5}[\s.-]+\d{3,6}[\s.-]+\d{3,6}[\s.-]+\d{1,3})(?!\d)"""
+)
+private val MEID_NUMBER_TOKEN_REGEX = Regex("""(?<!\d)\d{14}(?!\d)""")
 
-    val candidates = mutableListOf<CandidateItem>()
+private fun classifyLineLabels(line: OcrLineInfo): List<DetectedLabel> {
+    val labels = mutableListOf<DetectedLabel>()
+    val text = line.text
 
-    // Pass 1: Collect all forbidden IMEI2 / Secondary numbers
-    for (block in visionText.textBlocks) {
-        for (line in block.lines) {
-            val raw = line.text.trim()
-            val isSecondary = raw.contains("IMEI2", ignoreCase = true) ||
-                    raw.contains("IMEI 2", ignoreCase = true) ||
-                    raw.contains("IMEI(2)", ignoreCase = true) ||
-                    raw.contains("2. IMEI", ignoreCase = true) ||
-                    raw.contains("2nd IMEI", ignoreCase = true) ||
-                    raw.contains("Secondary", ignoreCase = true) ||
-                    raw.contains("eSIM", ignoreCase = true)
-
-            if (isSecondary) {
-                val clean = raw.replace(
-                    Regex("(?i)\\b(IMEI\\s*2|IMEI2|2nd\\s*IMEI|Secondary|eSIM|IMEI\\s*1|IMEI1|IMEI|MEID|EID|ICCID)\\s*[:=-]?"),
-                    " "
-                ).trim()
-                val d = clean.filter { it.isDigit() }
-                if (d.length in 14..16) {
-                    val full = if (d.length == 14) meidToImei15(d) else d
-                    forbiddenImeis.add(full)
-                }
-            }
+    for (m in SECONDARY_LABEL_REGEX.findAll(text)) {
+        labels.add(DetectedLabel(line, LabelKind.SECONDARY, m.range.first))
+    }
+    for (m in NON_IMEI_LABEL_REGEX.findAll(text)) {
+        labels.add(DetectedLabel(line, LabelKind.NON_IMEI, m.range.first))
+    }
+    for (m in PRIMARY_LABEL_REGEX.findAll(text)) {
+        // Avoid matching "IMEI" inside an already-matched "IMEI2" / "IMEI 2" / "Secondary IMEI"
+        val overlapsSecondary = labels.any {
+            it.kind == LabelKind.SECONDARY &&
+                m.range.first >= it.startIdx &&
+                m.range.first <= it.startIdx + 16
+        }
+        if (!overlapsSecondary) {
+            labels.add(DetectedLabel(line, LabelKind.PRIMARY, m.range.first))
         }
     }
-
-    // Also look for spaced IMEI2 in text
-    val spacedSecondaryRegex = Regex("""(?i)\b(IMEI\s*2|IMEI2|2nd\\s*IMEI|Secondary|eSIM)\s*[:=-]?\s*(\d{2}[\s.-]*\d{6}[\s.-]*\d{6}[\s.-]*\d{1})\b""")
-    for (match in spacedSecondaryRegex.findAll(fullRawText)) {
-        val num = match.groupValues[2].filter { it.isDigit() }
-        if (num.length in 14..16) {
-            val full = if (num.length == 14) meidToImei15(num) else num
-            forbiddenImeis.add(full)
-        }
+    for (m in MEID_LABEL_REGEX.findAll(text)) {
+        labels.add(DetectedLabel(line, LabelKind.MEID, m.range.first))
     }
-
-    // Pass 2: Extract candidate lines from individual text lines
-    for (block in visionText.textBlocks) {
-        for (line in block.lines) {
-            val raw = line.text.trim()
-            val isSecondary = raw.contains("IMEI2", ignoreCase = true) ||
-                    raw.contains("IMEI 2", ignoreCase = true) ||
-                    raw.contains("IMEI(2)", ignoreCase = true) ||
-                    raw.contains("2. IMEI", ignoreCase = true) ||
-                    raw.contains("2nd IMEI", ignoreCase = true) ||
-                    raw.contains("Secondary", ignoreCase = true) ||
-                    raw.contains("eSIM", ignoreCase = true)
-
-            if (isSecondary) continue // strictly skip
-
-            // Skip EID (20-32 digits) and ICCID (19-20 digits)
-            if (raw.contains("EID", ignoreCase = true) || raw.contains("ICCID", ignoreCase = true)) {
-                continue
-            }
-
-            val isExplicitPrimary = (raw.contains("IMEI", ignoreCase = true) || raw.contains("MEID", ignoreCase = true))
-            val box = line.boundingBox
-            val top = box?.top ?: 0
-
-            val clean = raw.replace(
-                Regex("(?i)\\b(IMEI\\s*1|IMEI1|IMEI|MEID)\\s*[:=-]?"),
-                " "
-            ).trim()
-            val digits = clean.filter { it.isDigit() }
-
-            if (digits.length in 14..16) {
-                val fullImei = if (digits.length == 14) meidToImei15(digits) else digits
-                if (!forbiddenImeis.contains(fullImei)) {
-                    candidates.add(
-                        CandidateItem(
-                            imei = fullImei,
-                            top = top,
-                            isExplicitPrimary = isExplicitPrimary,
-                            isValidLuhn = isValidLuhn(fullImei)
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    // Pass 3: Regex scan across full text for any spaced 15-digit number (e.g., 35 737082 940705 1 or 35 722209 004824 9)
-    val spacedImeiRegex = Regex("""\b(\d{2})[\s.-]+(\d{6})[\s.-]+(\d{6})[\s.-]+(\d{1})\b""")
-    for (match in spacedImeiRegex.findAll(fullRawText)) {
-        val full = match.groupValues[1] + match.groupValues[2] + match.groupValues[3] + match.groupValues[4]
-        if (full.length == 15 && !forbiddenImeis.contains(full)) {
-            if (candidates.none { it.imei == full }) {
-                candidates.add(
-                    CandidateItem(
-                        imei = full,
-                        top = 0,
-                        isExplicitPrimary = true, // 2-6-6-1 format is the official GSM display format
-                        isValidLuhn = isValidLuhn(full)
-                    )
-                )
-            }
-        }
-    }
-
-    // Pass 4: Regex scan for any 15-digit contiguous number in document
-    val contiguousRegex = Regex("""\b\d{15}\b""")
-    for (match in contiguousRegex.findAll(fullRawText)) {
-        val num = match.value
-        if (!forbiddenImeis.contains(num)) {
-            if (candidates.none { it.imei == num }) {
-                candidates.add(
-                    CandidateItem(
-                        imei = num,
-                        top = 0,
-                        isExplicitPrimary = false,
-                        isValidLuhn = isValidLuhn(num)
-                    )
-                )
-            }
-        }
-    }
-
-    // Filter out forbidden secondary IMEIs
-    val validCandidates = candidates.filter { !forbiddenImeis.contains(it.imei) }
-
-    // Best selection:
-    // 1. Explicit primary with valid Luhn
-    // 2. Any candidate with valid Luhn starting with standard TAC prefix (35, 01, 86, 99)
-    // 3. Any candidate with valid Luhn
-    // 4. Explicit primary
-    // 5. Any candidate
-    val chosen = validCandidates.firstOrNull { it.isExplicitPrimary && it.isValidLuhn }
-        ?: validCandidates.firstOrNull { it.isValidLuhn && (it.imei.startsWith("35") || it.imei.startsWith("01") || it.imei.startsWith("86") || it.imei.startsWith("99")) }
-        ?: validCandidates.firstOrNull { it.isValidLuhn }
-        ?: validCandidates.firstOrNull { it.isExplicitPrimary }
-        ?: validCandidates.firstOrNull()
-
-    if (chosen != null) {
-        return ScannedBarcodeResult(
-            primaryImei = chosen.imei,
-            secondaryImei = null, // Strictly null: never capture secondary
-            eid = null,           // Strictly null: never capture EID
-            rawText = fullRawText
-        )
-    }
-
-    return parseScannedBarcodeText(fullRawText)
+    return labels.sortedBy { it.startIdx }
 }
 
-fun parseScannedBarcodeText(raw: String): ScannedBarcodeResult? {
-    val trimmed = raw.trim()
-    val lines = trimmed.lines().map { it.trim() }.filter { it.isNotBlank() }
+private fun findSpatialLabel(
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+    allLabels: List<DetectedLabel>
+): LabelKind? {
+    if (allLabels.isEmpty() || (top == 0 && bottom == 0 && left == 0 && right == 0)) return null
 
-    val forbiddenImeis = mutableSetOf<String>()
-    val primaryCandidates = mutableListOf<String>()
+    val targetCenterY = (top + bottom) / 2.0
+    val targetHeight = (bottom - top).coerceAtLeast(20)
 
-    for (line in lines) {
-        val isSecondary = line.contains("IMEI2", ignoreCase = true) ||
-                line.contains("IMEI 2", ignoreCase = true) ||
-                line.contains("Secondary", ignoreCase = true) ||
-                line.contains("eSIM", ignoreCase = true)
+    var bestSameRowKind: LabelKind? = null
+    var bestSameRowDist = Double.MAX_VALUE
 
-        val clean = line.replace(
-            Regex("(?i)\\b(IMEI\\s*2|IMEI2|2nd\\s*IMEI|Secondary|eSIM|IMEI\\s*1|IMEI1|IMEI|MEID|EID|ICCID)\\s*[:=-]?"),
-            " "
-        ).trim()
-        val d = clean.filter { it.isDigit() }
-        val full = if (d.length == 14) meidToImei15(d) else d
+    var bestAboveKind: LabelKind? = null
+    var bestAboveDist = Double.MAX_VALUE
 
-        if (isSecondary && full.length in 14..16) {
-            forbiddenImeis.add(full)
-        } else if (full.length in 14..16 && !line.contains("EID", ignoreCase = true) && !line.contains("ICCID", ignoreCase = true)) {
-            primaryCandidates.add(full)
+    for (lbl in allLabels) {
+        val b = lbl.line
+        if (b.top == 0 && b.bottom == 0 && b.left == 0 && b.right == 0) continue
+
+        val lblHeight = (b.bottom - b.top).coerceAtLeast(20)
+        val lblCenterY = (b.top + b.bottom) / 2.0
+        val rowThreshold = maxOf(targetHeight, lblHeight, 20) * 0.85
+
+        // Same horizontal row (label to the left of or overlapping target)
+        val dy = kotlin.math.abs(targetCenterY - lblCenterY)
+        if (dy <= rowThreshold && b.left <= right + 20) {
+            val horizGap = (left - b.right).coerceAtLeast(0)
+            val score = dy * 2.0 + horizGap
+            if (score < bestSameRowDist) {
+                bestSameRowDist = score
+                bestSameRowKind = lbl.kind
+            }
+        }
+
+        // Label immediately above target
+        val verticalGap = top - b.bottom
+        val horizOverlap = minOf(right, b.right) >= maxOf(left, b.left) - 80
+        if (b.bottom <= top + 8 && verticalGap <= maxOf(lblHeight, 20) * 2.2 && horizOverlap) {
+            val score = verticalGap.toDouble().coerceAtLeast(0.0)
+            if (score < bestAboveDist) {
+                bestAboveDist = score
+                bestAboveKind = lbl.kind
+            }
         }
     }
 
-    val filtered = primaryCandidates.filter { !forbiddenImeis.contains(it) }
-    val luhnMatch = filtered.firstOrNull { isValidLuhn(it) } ?: filtered.firstOrNull()
+    return bestSameRowKind ?: bestAboveKind
+}
 
-    if (luhnMatch != null) {
-        return ScannedBarcodeResult(
-            primaryImei = luhnMatch,
-            secondaryImei = null,
-            eid = null,
-            rawText = trimmed
+fun extractPrimaryImeiFromFrame(
+    ocrLines: List<OcrLineInfo>,
+    barcodes: List<BarcodeInfo> = emptyList(),
+    rawText: String = ocrLines.joinToString("\n") { it.text }
+): ScannedBarcodeResult? {
+    val forbiddenImeis = mutableSetOf<String>()
+
+    data class OcrCandidate(
+        val imei: String,
+        val top: Int,
+        val isExplicitPrimary: Boolean
+    )
+
+    val ocrCandidates = mutableListOf<OcrCandidate>()
+    val meidFallbacks = mutableListOf<OcrCandidate>()
+    val allLabels = ocrLines.flatMap { classifyLineLabels(it) }
+
+    // Pass 1: Extract all valid 15-digit IMEIs and classify via same-line or spatial labels
+    for (line in ocrLines) {
+        val raw = line.text.trim()
+        if (raw.isBlank()) continue
+
+        val lineLabels = classifyLineLabels(line)
+        val spatialKind by lazy {
+            findSpatialLabel(
+                line.left, line.top, line.right, line.bottom,
+                allLabels.filter { it.line !== line }
+            )
+        }
+
+        for (match in IMEI_NUMBER_TOKEN_REGEX.findAll(raw)) {
+            val digits = match.value.filter { it.isDigit() }
+            if (digits.length != 15 || !isValidLuhn(digits)) continue
+
+            val precedingLabel = lineLabels.lastOrNull { it.startIdx <= match.range.first }?.kind
+            val lineFallbackLabel = lineLabels.firstOrNull()?.kind
+            val effectiveKind = precedingLabel ?: lineFallbackLabel ?: spatialKind
+
+            when (effectiveKind) {
+                LabelKind.SECONDARY, LabelKind.NON_IMEI -> {
+                    forbiddenImeis.add(digits)
+                }
+                LabelKind.PRIMARY -> {
+                    ocrCandidates.add(OcrCandidate(digits, line.top, isExplicitPrimary = true))
+                }
+                else -> {
+                    ocrCandidates.add(OcrCandidate(digits, line.top, isExplicitPrimary = false))
+                }
+            }
+        }
+
+        // Check 14-digit MEID only when explicitly labeled MEID and not secondary/non-IMEI
+        val lineHasMeid = lineLabels.any { it.kind == LabelKind.MEID } &&
+            lineLabels.none { it.kind == LabelKind.SECONDARY || it.kind == LabelKind.NON_IMEI }
+        if (lineHasMeid) {
+            for (match in MEID_NUMBER_TOKEN_REGEX.findAll(raw)) {
+                val converted = meidToImei15(match.value)
+                if (converted.length == 15 && isValidLuhn(converted) && !forbiddenImeis.contains(converted)) {
+                    meidFallbacks.add(OcrCandidate(converted, line.top, isExplicitPrimary = false))
+                }
+            }
+        }
+    }
+
+    // Pass 2: Evaluate barcodes strictly (must be 15 digits, Luhn-valid, and NEVER secondary/forbidden)
+    data class BarcodeCandidate(
+        val imei: String,
+        val top: Int,
+        val isExplicitPrimary: Boolean
+    )
+
+    val validBarcodes = mutableListOf<BarcodeCandidate>()
+    for (b in barcodes) {
+        val clean = b.rawValue.filter { !it.isWhitespace() }
+        if (clean.length != 15 || !clean.all { it.isDigit() } || !isValidLuhn(clean)) continue
+
+        if (forbiddenImeis.contains(clean)) continue
+
+        val spatialKind = findSpatialLabel(b.left, b.top, b.right, b.bottom, allLabels)
+        if (spatialKind == LabelKind.SECONDARY || spatialKind == LabelKind.NON_IMEI) {
+            forbiddenImeis.add(clean)
+            continue
+        }
+
+        val ocrMarkedPrimary = ocrCandidates.any { it.imei == clean && it.isExplicitPrimary }
+        validBarcodes.add(
+            BarcodeCandidate(
+                imei = clean,
+                top = b.top,
+                isExplicitPrimary = (spatialKind == LabelKind.PRIMARY || ocrMarkedPrimary)
+            )
         )
     }
 
-    val fallbackDigits = trimmed.filter { it.isDigit() }
-    if (fallbackDigits.length == 15 && isValidLuhn(fallbackDigits)) {
+    val validOcrCandidates = ocrCandidates
+        .filter { !forbiddenImeis.contains(it.imei) }
+        .sortedBy { it.top }
+
+    val filteredBarcodes = validBarcodes
+        .filter { !forbiddenImeis.contains(it.imei) }
+        .sortedBy { it.top }
+
+    // Strict Priority:
+    // 1. Barcode explicitly labeled IMEI / IMEI1 (or matching OCR's explicit IMEI1)
+    val explicitPrimaryBarcode = filteredBarcodes.firstOrNull { it.isExplicitPrimary }
+    if (explicitPrimaryBarcode != null) {
         return ScannedBarcodeResult(
-            primaryImei = fallbackDigits,
-            secondaryImei = null,
-            eid = null,
-            rawText = trimmed
+            primaryImei = explicitPrimaryBarcode.imei,
+            rawText = explicitPrimaryBarcode.imei,
+            isExplicitPrimary = true
+        )
+    }
+
+    // 2. OCR explicitly labeled IMEI / IMEI1 with valid Luhn (topmost)
+    val explicitPrimaryOcr = validOcrCandidates.firstOrNull { it.isExplicitPrimary }
+    if (explicitPrimaryOcr != null) {
+        return ScannedBarcodeResult(
+            primaryImei = explicitPrimaryOcr.imei,
+            rawText = rawText,
+            isExplicitPrimary = true
+        )
+    }
+
+    // 3. Luhn-valid barcode not near IMEI2/Secondary/Non-IMEI (topmost)
+    val anyValidBarcode = filteredBarcodes.firstOrNull()
+    if (anyValidBarcode != null) {
+        return ScannedBarcodeResult(
+            primaryImei = anyValidBarcode.imei,
+            rawText = anyValidBarcode.imei,
+            isExplicitPrimary = false
+        )
+    }
+
+    // 4. Unlabeled Luhn-valid OCR IMEI (prioritizing standard TAC prefixes, topmost)
+    val tacOcr = validOcrCandidates.firstOrNull {
+        it.imei.startsWith("35") || it.imei.startsWith("01") || it.imei.startsWith("86") || it.imei.startsWith("99")
+    } ?: validOcrCandidates.firstOrNull()
+    if (tacOcr != null) {
+        return ScannedBarcodeResult(
+            primaryImei = tacOcr.imei,
+            rawText = rawText,
+            isExplicitPrimary = false
+        )
+    }
+
+    // 5. Fallback: 14-digit MEID converted to 15-digit IMEI if no 15-digit IMEI1 existed
+    val meidFallback = meidFallbacks.firstOrNull { !forbiddenImeis.contains(it.imei) }
+    if (meidFallback != null) {
+        return ScannedBarcodeResult(
+            primaryImei = meidFallback.imei,
+            rawText = rawText,
+            isExplicitPrimary = false
         )
     }
 
     return null
+}
+
+fun parseVisionText(visionText: Text): ScannedBarcodeResult? {
+    val fullRawText = visionText.text
+    if (fullRawText.isBlank()) return null
+
+    val ocrLines = visionText.textBlocks.flatMap { block ->
+        block.lines.map { line ->
+            val box = line.boundingBox
+            OcrLineInfo(
+                text = line.text,
+                left = box?.left ?: 0,
+                top = box?.top ?: 0,
+                right = box?.right ?: 0,
+                bottom = box?.bottom ?: 0
+            )
+        }
+    }
+
+    return extractPrimaryImeiFromFrame(ocrLines, emptyList(), fullRawText)
+        ?: parseScannedBarcodeText(fullRawText)
+}
+
+fun parseScannedBarcodeText(raw: String): ScannedBarcodeResult? {
+    val trimmed = raw.trim()
+    if (trimmed.isBlank()) return null
+    val lines = trimmed.lines().map { OcrLineInfo(text = it) }
+    return extractPrimaryImeiFromFrame(lines, emptyList(), trimmed)
 }
 
 @Composable
@@ -540,7 +634,7 @@ fun CameraBarcodeScannerDialog(
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = "IMEI Captured!",
+                                                text = "IMEI1 Captured!",
                                                 color = Color.White,
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Bold
@@ -548,7 +642,7 @@ fun CameraBarcodeScannerDialog(
                                         }
                                     } else if (lockingCandidate != null) {
                                         Text(
-                                            text = "Targeting IMEI...",
+                                            text = "Targeting IMEI1...",
                                             color = Color.White,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Medium
@@ -760,21 +854,27 @@ fun CameraPreviewView(
                 var currentCandidateResult: ScannedBarcodeResult? = null
                 var candidateFirstSeenMs: Long = 0L
                 var lastSeenCandidateMs: Long = 0L
-                val BARCODE_CONFIRMATION_MS = 80L  // Fast 80ms confirmation for barcodes
-                val OCR_CONFIRMATION_MS = 140L      // Fast 140ms (~2 frames) confirmation for plain text
-                val GRACE_PERIOD_MS = 300L
+                val BARCODE_CONFIRMATION_MS = 60L  // Fast 60ms confirmation for verified IMEI1 barcodes
+                val OCR_CONFIRMATION_MS = 100L      // Fast 100ms confirmation for verified IMEI1 OCR
+                val GRACE_PERIOD_MS = 250L
 
                 fun handleCandidateMatch(result: ScannedBarcodeResult, isBarcode: Boolean) {
                     val candidate = result.primaryImei
                     val now = System.currentTimeMillis()
                     val requiredMs = if (isBarcode) BARCODE_CONFIRMATION_MS else OCR_CONFIRMATION_MS
 
-                    if (currentCandidateResult == null) {
+                    val shouldUpgradeImmediately =
+                        currentCandidateResult != null &&
+                            currentCandidateResult?.primaryImei != candidate &&
+                            result.isExplicitPrimary &&
+                            currentCandidateResult?.isExplicitPrimary != true
+
+                    if (currentCandidateResult == null || shouldUpgradeImmediately) {
                         currentCandidateResult = result
                         candidateFirstSeenMs = now
                         lastSeenCandidateMs = now
                         ContextCompat.getMainExecutor(ctx).execute {
-                            onLockProgress(candidate, 0.25f)
+                            onLockProgress(candidate, 0.35f)
                         }
                     } else if (currentCandidateResult?.primaryImei == candidate) {
                         lastSeenCandidateMs = now
@@ -786,7 +886,7 @@ fun CameraPreviewView(
 
                         if (elapsed >= requiredMs && !hasDetected) {
                             hasDetected = true
-                            // 🔊 Trigger authentic supermarket scanner beep & tactile vibration!
+                            // Trigger authentic supermarket scanner beep & tactile vibration
                             ScannerFeedbackHelper.playBeep()
                             ScannerFeedbackHelper.vibrate(ctx)
                             ContextCompat.getMainExecutor(ctx).execute {
@@ -799,7 +899,7 @@ fun CameraPreviewView(
                             candidateFirstSeenMs = now
                             lastSeenCandidateMs = now
                             ContextCompat.getMainExecutor(ctx).execute {
-                                onLockProgress(candidate, 0.25f)
+                                onLockProgress(candidate, 0.35f)
                             }
                         }
                     }
@@ -819,36 +919,46 @@ fun CameraPreviewView(
                             .addOnSuccessListener {
                                 if (hasDetected) return@addOnSuccessListener
 
-                                // 1. Check 1D/2D Barcodes first
                                 val barcodes = try { barcodeTask.result } catch (_: Exception) { null }
-                                val imeiBarcodes = barcodes?.mapNotNull { b ->
-                                    val digits = b.rawValue?.filter { it.isDigit() } ?: ""
-                                    if (digits.length in 14..16) {
-                                        val full = if (digits.length == 14) meidToImei15(digits) else digits
-                                        b to full
-                                    } else null
-                                }?.sortedBy { it.first.boundingBox?.top ?: 0 }
-
-                                if (!imeiBarcodes.isNullOrEmpty()) {
-                                    val primaryBarcodeImei = imeiBarcodes[0].second
-                                    val result = ScannedBarcodeResult(
-                                        primaryImei = primaryBarcodeImei,
-                                        secondaryImei = null,
-                                        eid = null,
-                                        rawText = primaryBarcodeImei
-                                    )
-                                    handleCandidateMatch(result, isBarcode = true)
-                                    return@addOnSuccessListener
-                                }
-
-                                // 2. Check Text Recognition (OCR) for plain text IMEIs
                                 val visionText = try { textTask.result } catch (_: Exception) { null }
-                                if (visionText != null && visionText.text.isNotBlank()) {
-                                    val parsed = parseVisionText(visionText)
-                                    if (parsed != null && parsed.primaryImei.isNotBlank()) {
-                                        handleCandidateMatch(parsed, isBarcode = false)
-                                        return@addOnSuccessListener
+
+                                val ocrLines = visionText?.textBlocks?.flatMap { block ->
+                                    block.lines.map { line ->
+                                        val box = line.boundingBox
+                                        OcrLineInfo(
+                                            text = line.text,
+                                            left = box?.left ?: 0,
+                                            top = box?.top ?: 0,
+                                            right = box?.right ?: 0,
+                                            bottom = box?.bottom ?: 0
+                                        )
                                     }
+                                } ?: emptyList()
+
+                                val barcodeInfos = barcodes?.mapNotNull { b ->
+                                    val rawVal = b.rawValue ?: return@mapNotNull null
+                                    val box = b.boundingBox
+                                    BarcodeInfo(
+                                        rawValue = rawVal,
+                                        left = box?.left ?: 0,
+                                        top = box?.top ?: 0,
+                                        right = box?.right ?: 0,
+                                        bottom = box?.bottom ?: 0
+                                    )
+                                } ?: emptyList()
+
+                                val result = extractPrimaryImeiFromFrame(
+                                    ocrLines = ocrLines,
+                                    barcodes = barcodeInfos,
+                                    rawText = visionText?.text ?: ""
+                                )
+
+                                if (result != null && result.primaryImei.isNotBlank()) {
+                                    val matchedBarcode = barcodeInfos.any {
+                                        it.rawValue.filter { ch -> !ch.isWhitespace() } == result.primaryImei
+                                    }
+                                    handleCandidateMatch(result, isBarcode = matchedBarcode)
+                                    return@addOnSuccessListener
                                 }
 
                                 // Reset candidate tracking if lost

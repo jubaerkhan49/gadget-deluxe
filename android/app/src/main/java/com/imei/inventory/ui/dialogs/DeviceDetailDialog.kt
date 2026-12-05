@@ -215,7 +215,10 @@ fun DeviceDetailDialog(
                                     }
                                 )
 
-                                val filteredUsers = users.filter { !it.username.equals("admin", ignoreCase = true) }
+                                val filteredUsers = users.filter {
+                                    !it.username.equals("admin", ignoreCase = true) &&
+                                    !it.username.equals("ochi", ignoreCase = true)
+                                }
                                 if (filteredUsers.isNotEmpty()) {
                                     HorizontalDivider()
                                     filteredUsers.forEach { user ->
