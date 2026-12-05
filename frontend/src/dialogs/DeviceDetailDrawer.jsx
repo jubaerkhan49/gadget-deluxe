@@ -404,11 +404,22 @@ export default function DeviceDetailDrawer({
   const activityLogItems = (() => {
     const items = [];
 
+    const sortedHistory = [...history].sort(
+      (a, b) => toActivitySortTime(b.created_at) - toActivitySortTime(a.created_at)
+    );
+    const consumedHistoryIds = new Set();
+
     if (currentDevice?.shipment_receive_date_cn) {
-      const cnDetails = [
-        currentDevice.shipment_supplier ? `Supplier: ${currentDevice.shipment_supplier}` : null,
-        currentDevice.shipment_agent ? `Agent: ${currentDevice.shipment_agent}` : null,
-        currentDevice.shipment_tracking ? `Tracking: ${currentDevice.shipment_tracking}` : null
+      const cnParts = [
+        currentDevice.shipment_supplier
+          ? { label: 'Supplier', value: currentDevice.shipment_supplier, light: '#2563EB', dark: '#60A5FA' }
+          : null,
+        currentDevice.shipment_agent
+          ? { label: 'Agent', value: currentDevice.shipment_agent, light: '#7C3AED', dark: '#A78BFA' }
+          : null,
+        currentDevice.shipment_tracking
+          ? { label: 'Tracking', value: currentDevice.shipment_tracking, light: '#059669', dark: '#34D399', mono: true }
+          : null
       ].filter(Boolean);
 
       items.push({
@@ -420,7 +431,30 @@ export default function DeviceDetailDrawer({
         isDateOnly: true,
         sortTime: toActivitySortTime(currentDevice.shipment_receive_date_cn),
         title: 'Device Received in China',
-        subtitle: cnDetails.length > 0 ? cnDetails.join(' • ') : 'Logged via shipment intake'
+        subtitle: cnParts.length > 0 ? cnParts.map((p) => `${p.label}: ${p.value}`).join(' • ') : 'Logged via shipment intake',
+        subtitleNode:
+          cnParts.length > 0 ? (
+            <Box component="span" sx={{ display: 'inline-flex', flexWrap: 'wrap', gap: 0.6, alignItems: 'center' }}>
+              {cnParts.map((part, idx) => (
+                <React.Fragment key={part.label}>
+                  {idx > 0 && <Box component="span" sx={{ opacity: 0.5 }}>•</Box>}
+                  <Box component="span">
+                    {part.label}:{' '}
+                    <Box
+                      component="span"
+                      sx={{
+                        color: (t) => (t.palette.mode === 'dark' ? part.dark : part.light),
+                        fontWeight: 700,
+                        ...(part.mono ? { fontFamily: 'monospace' } : {})
+                      }}
+                    >
+                      {part.value}
+                    </Box>
+                  </Box>
+                </React.Fragment>
+              ))}
+            </Box>
+          ) : null
       });
     }
 
@@ -438,7 +472,34 @@ export default function DeviceDetailDrawer({
       });
     }
 
+    const assignedToRegex = /^Assigned to\s+@?(.+)$/i;
+
     assignments.forEach((a) => {
+      const empUsername = (a.employee_username || '').trim().toLowerCase();
+      const assignDay = toDateInputValue(a.assigned_date || a.created_at);
+      const assignCreatedDay = toDateInputValue(a.created_at);
+      const assignCreatedMs = toActivitySortTime(a.created_at);
+
+      let matchedHistory = null;
+      if (empUsername) {
+        matchedHistory = sortedHistory.find((h) => {
+          if (consumedHistoryIds.has(h.id) || h.action_type !== 'ASSIGNMENT') return false;
+          const m = assignedToRegex.exec((h.new_state || '').trim());
+          if (!m || m[1].trim().toLowerCase() !== empUsername) return false;
+          const histDay = toDateInputValue(h.created_at);
+          const histMs = toActivitySortTime(h.created_at);
+          return (
+            histDay === assignDay ||
+            histDay === assignCreatedDay ||
+            (assignCreatedMs > 0 && Math.abs(histMs - assignCreatedMs) <= 24 * 60 * 60 * 1000)
+          );
+        });
+      }
+
+      if (matchedHistory) {
+        consumedHistoryIds.add(matchedHistory.id);
+      }
+
       const empLabel =
         a.employee_name && a.employee_name !== a.employee_username
           ? `${a.employee_name} (@${a.employee_username})`
@@ -446,17 +507,23 @@ export default function DeviceDetailDrawer({
       const details = [
         a.is_active ? 'Status: Active Custody' : 'Status: Returned',
         a.returned_date ? `Returned: ${formatDate(a.returned_date)}` : null,
+        matchedHistory?.old_state ? `Previous: ${matchedHistory.old_state}` : null,
+        matchedHistory?.user_name ? `By: ${matchedHistory.user_name}` : null,
         a.notes || null
       ].filter(Boolean);
+
+      const useHistoryTimestamp =
+        matchedHistory && assignDay === toDateInputValue(matchedHistory.created_at);
+      const eventDate = useHistoryTimestamp ? matchedHistory.created_at : (a.assigned_date || a.created_at);
 
       items.push({
         id: `assign-${a.id}`,
         badge: 'ASSIGNMENT',
         badgeColor: '#2563EB',
         badgeBg: 'rgba(37, 99, 235, 0.12)',
-        date: a.assigned_date || a.created_at,
-        isDateOnly: true,
-        sortTime: toActivitySortTime(a.assigned_date || a.created_at),
+        date: eventDate,
+        isDateOnly: !useHistoryTimestamp,
+        sortTime: toActivitySortTime(eventDate),
         title: `Assigned to ${empLabel}`,
         subtitle: details.join(' • ')
       });
@@ -504,12 +571,10 @@ export default function DeviceDetailDrawer({
     });
 
     const photoUploadRegex = /^Uploaded\s+(\d+)\s+device photo\(s\)\s+by\s+@?([^\s.]+)\.?$/i;
-    const sortedHistory = [...history].sort(
-      (a, b) => toActivitySortTime(b.created_at) - toActivitySortTime(a.created_at)
-    );
     const collapsedHistory = [];
 
     sortedHistory.forEach((h, idx) => {
+      if (consumedHistoryIds.has(h.id)) return;
       const stateText = (h.new_state || '').trim();
       const photoMatch = h.action_type === 'STATUS_UPDATE' ? photoUploadRegex.exec(stateText) : null;
 
@@ -1578,7 +1643,7 @@ export default function DeviceDetailDrawer({
                           </TableCell>
                           <TableCell>
                             <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.74rem' }}>
-                              {item.subtitle || '—'}
+                              {item.subtitleNode || item.subtitle || '—'}
                             </Typography>
                           </TableCell>
                           <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
@@ -1622,9 +1687,9 @@ export default function DeviceDetailDrawer({
                       <Typography variant="body2" fontWeight={700}>
                         {item.title}
                       </Typography>
-                      {item.subtitle && (
+                      {(item.subtitleNode || item.subtitle) && (
                         <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>
-                          {item.subtitle}
+                          {item.subtitleNode || item.subtitle}
                         </Typography>
                       )}
                     </Paper>
