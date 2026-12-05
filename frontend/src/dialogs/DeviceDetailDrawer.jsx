@@ -31,7 +31,9 @@ import {
   TableContainer,
   TableHead,
   TableRow,
-  Alert
+  Alert,
+  ToggleButtonGroup,
+  ToggleButton
 } from '@mui/material';
 import {
   Close as CloseIcon,
@@ -63,7 +65,9 @@ import {
   Tag as TagIcon,
   Cancel as CancelIcon,
   RestartAlt as ResetIcon,
-  AccountBalanceWallet as BalanceIcon
+  AccountBalanceWallet as BalanceIcon,
+  TableRows as TableRowsIcon,
+  ViewAgenda as CardViewIcon
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 import { formatNumber, formatDate, formatDateTime } from '../utils/formatters';
@@ -125,6 +129,7 @@ export default function DeviceDetailDrawer({
   const [editingAssignmentId, setEditingAssignmentId] = useState(null);
   const [editingAssignedDate, setEditingAssignedDate] = useState('');
   const [savingAssignmentDate, setSavingAssignmentDate] = useState(false);
+  const [activityViewMode, setActivityViewMode] = useState('TABLE'); // 'TABLE' | 'TIMELINE'
 
   useEffect(() => {
     if (!open || !device?.id) {
@@ -1381,12 +1386,58 @@ export default function DeviceDetailDrawer({
           {/* TAB 2: ACTIVITY LOG */}
           {currentTab === 2 && (
             <Box>
-              <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-                Activity Log
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                Complete lifecycle log of China receipt, BD arrival, assignments, repairs, sales, and system edits
-              </Typography>
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: { xs: 'flex-start', sm: 'center' },
+                  justifyContent: 'space-between',
+                  gap: 1.5,
+                  mb: 2,
+                  flexWrap: 'wrap'
+                }}
+              >
+                <Box>
+                  <Typography variant="subtitle1" fontWeight={700} gutterBottom sx={{ mb: 0.25 }}>
+                    Activity Log
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Complete lifecycle log of China receipt, BD arrival, assignments, repairs, sales, and system edits
+                  </Typography>
+                </Box>
+
+                <ToggleButtonGroup
+                  value={activityViewMode}
+                  exclusive
+                  onChange={(_, val) => val && setActivityViewMode(val)}
+                  size="small"
+                  sx={{
+                    bgcolor: 'action.hover',
+                    p: 0.3,
+                    borderRadius: 1.8,
+                    '& .MuiToggleButton-root': {
+                      border: 'none',
+                      borderRadius: 1.4,
+                      px: 1.25,
+                      py: 0.45,
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      fontSize: '0.76rem',
+                      '&.Mui-selected': {
+                        bgcolor: 'background.paper',
+                        color: 'primary.main',
+                        boxShadow: '0 1px 4px rgba(0,0,0,0.1)'
+                      }
+                    }
+                  }}
+                >
+                  <ToggleButton value="TABLE">
+                    <TableRowsIcon sx={{ fontSize: 15, mr: 0.5 }} /> Table
+                  </ToggleButton>
+                  <ToggleButton value="TIMELINE">
+                    <CardViewIcon sx={{ fontSize: 15, mr: 0.5 }} /> Cards
+                  </ToggleButton>
+                </ToggleButtonGroup>
+              </Box>
 
               {/* Key Lifecycle Milestones Summary */}
               <Grid container spacing={1.25} sx={{ mb: 2.5 }}>
@@ -1448,6 +1499,58 @@ export default function DeviceDetailDrawer({
                     No activity log records available for this unit yet.
                   </Typography>
                 </Paper>
+              ) : activityViewMode === 'TABLE' ? (
+                <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2 }}>
+                  <Table size="small" sx={{ '& .MuiTableCell-root': { py: 0.9, px: 1.4 } }}>
+                    <TableHead>
+                      <TableRow sx={{ bgcolor: 'action.hover' }}>
+                        <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Event</TableCell>
+                        <TableCell sx={{ fontWeight: 700 }}>Activity</TableCell>
+                        <TableCell sx={{ fontWeight: 700 }}>Details</TableCell>
+                        <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }} align="right">Date / Time</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {activityLogItems.map((item) => (
+                        <TableRow key={item.id} hover>
+                          <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                            <Chip
+                              size="small"
+                              label={item.badge}
+                              sx={{
+                                fontWeight: 700,
+                                fontSize: '0.68rem',
+                                height: 21,
+                                bgcolor: item.badgeBg,
+                                color: item.badgeColor,
+                                border: 'none'
+                              }}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="body2" fontWeight={600} sx={{ fontSize: '0.8rem' }}>
+                              {item.title}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.74rem' }}>
+                              {item.subtitle || '—'}
+                            </Typography>
+                          </TableCell>
+                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                            <Typography variant="caption" color="text.secondary" fontWeight={500} sx={{ fontSize: '0.74rem' }}>
+                              {item.date
+                                ? item.isDateOnly
+                                  ? formatDate(item.date)
+                                  : formatDateTime(item.date)
+                                : '—'}
+                            </Typography>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
               ) : (
                 <Stack spacing={1.5}>
                   {activityLogItems.map((item) => (
