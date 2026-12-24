@@ -1,6 +1,6 @@
-# Gadget Deluxe — Enterprise IMEI Inventory, Sourcing & Tracking Ecosystem
+# Gadget Deluxe — Enterprise Device Inventory, Sourcing & Tracking Ecosystem
 
-A full-stack cross-border electronics procurement, IMEI inventory lifecycle, hardware repair, 9-stage custom order tracking, and B2B wholesale operations platform. Built for high-turnover China-to-Bangladesh electronics trade across **Web (React + Django)** and **Mobile (Native Android)**.
+A full-stack cross-border electronics procurement, device inventory lifecycle, hardware repair, 9-stage custom order tracking, and B2B wholesale operations platform. Built for high-turnover China-to-Bangladesh electronics trade across **Web (React + Django)** and **Mobile (Native Android)**.
 
 - **Public Portal & Tracking:** https://gadgetdeluxe.store
 - **Track Custom Orders:** https://gadgetdeluxe.store/track
