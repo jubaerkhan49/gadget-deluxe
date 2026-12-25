@@ -438,6 +438,7 @@ fun InventoryTab(
                             group = group,
                             isExpanded = isExpanded,
                             autoExpandColors = searchQuery.isNotBlank(),
+                            showStatusBadges = selectedStatusFilter == null,
                             onToggleExpand = {
                                 expandedGroups[group.keyString] = !isExpanded
                             },
@@ -744,6 +745,7 @@ private fun ModelGroupCard(
     group: DeviceModelGroup,
     isExpanded: Boolean,
     autoExpandColors: Boolean = false,
+    showStatusBadges: Boolean = true,
     onToggleExpand: () -> Unit,
     onSelectDevice: (DeviceDto) -> Unit,
     onSwipeAssign: (DeviceDto) -> Unit,
@@ -880,83 +882,85 @@ private fun ModelGroupCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(9.dp))
+                // Row 2: Tinted Status & Custody Pills (hide redundant status pills when a specific status filter is active)
+                if ((showStatusBadges && (inStockCount > 0 || waitingCount > 0 || repairCount > 0)) || assignedCount > 0) {
+                    Spacer(modifier = Modifier.height(9.dp))
 
-                // Row 2: Tinted Status & Custody Pills
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    if (inStockCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(AccentEmerald.copy(alpha = 0.13f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "$inStockCount In Stock",
-                                color = AccentEmerald,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (showStatusBadges && inStockCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(AccentEmerald.copy(alpha = 0.13f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "$inStockCount In Stock",
+                                    color = AccentEmerald,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
-                    }
-                    if (waitingCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "$waitingCount Transit",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        if (showStatusBadges && waitingCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "$waitingCount Transit",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                    }
-                    if (repairCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "$repairCount Repair",
-                                color = MaterialTheme.colorScheme.tertiary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (showStatusBadges && repairCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "$repairCount Repair",
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
-                    }
-                    if (assignedCount > 0) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier
-                                .align(Alignment.CenterVertically)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Person,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = "$assignedCount Assigned",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (assignedCount > 0) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier
+                                    .align(Alignment.CenterVertically)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "$assignedCount Assigned",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -986,6 +990,7 @@ private fun ModelGroupCard(
                             colorName = colorName,
                             devices = colorDevices,
                             isExpanded = isColorExpanded,
+                            showStatusBadges = showStatusBadges,
                             onToggleExpand = {
                                 expandedColors[colorName] = !isColorExpanded
                             },
@@ -1006,6 +1011,7 @@ private fun ColorGroupSection(
     colorName: String,
     devices: List<DeviceDto>,
     isExpanded: Boolean,
+    showStatusBadges: Boolean = true,
     onToggleExpand: () -> Unit,
     onSelectDevice: (DeviceDto) -> Unit,
     onSwipeAssign: (DeviceDto) -> Unit,
@@ -1050,7 +1056,7 @@ private fun ColorGroupSection(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (inStockCount > 0) {
+                if (showStatusBadges && inStockCount > 0) {
                     Text(
                         text = "• $inStockCount in stock",
                         color = AccentEmerald,
@@ -1104,6 +1110,7 @@ private fun ColorGroupSection(
                     ) {
                         GroupedDeviceRow(
                             device = device,
+                            showStatusBadge = showStatusBadges,
                             onClick = { onSelectDevice(device) },
                             onStatusChange = { newStatus -> onStatusChange(device, newStatus) }
                         )
@@ -1134,6 +1141,7 @@ private fun resolveDeviceSwatchColor(colorName: String): Color {
 @Composable
 private fun GroupedDeviceRow(
     device: DeviceDto,
+    showStatusBadge: Boolean = true,
     onClick: () -> Unit,
     onStatusChange: (String) -> Unit
 ) {
@@ -1173,41 +1181,42 @@ private fun GroupedDeviceRow(
                         DeviceCameraBadge(count = photoCount)
                     }
                 }
-                StatusBadge(device.currentStatus, device.statusDisplay)
+                if (showStatusBadge) {
+                    StatusBadge(device.currentStatus, device.statusDisplay)
+                }
             }
 
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Color + Battery + Owner pills
+                // Battery Health + Cycle Count + Owner (no redundant color name)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (!device.color.isNullOrBlank()) {
-                        Text(
-                            text = device.color,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    if (device.batteryHealth != null) {
+                    if (device.batteryHealth != null || device.batteryCycle != null) {
+                        val batteryText = buildString {
+                            if (device.batteryHealth != null) {
+                                append("🔋 ${device.batteryHealth}%")
+                            }
+                            if (device.batteryCycle != null) {
+                                if (device.batteryHealth != null) append(" • ")
+                                append("${device.batteryCycle}c")
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(batteryColor.copy(alpha = 0.14f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "🔋 ${device.batteryHealth}%",
+                                text = batteryText,
                                 color = batteryColor,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -1278,6 +1287,24 @@ private fun GroupedDeviceRow(
                         )
                     }
                 }
+            }
+
+            // Show Notes only if present
+            val noteText = device.notes?.trim()
+            if (!noteText.isNullOrEmpty()) {
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = "📝 $noteText",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                )
             }
         }
     }
