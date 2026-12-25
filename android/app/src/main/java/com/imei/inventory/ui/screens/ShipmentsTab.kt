@@ -59,7 +59,10 @@ fun ShipmentsTab(
 
     LaunchedEffect(showSearchBar) {
         if (showSearchBar) {
-            searchFocusRequester.requestFocus()
+            kotlinx.coroutines.delay(120)
+            try {
+                searchFocusRequester.requestFocus()
+            } catch (_: Exception) { }
         }
     }
 
@@ -256,11 +259,25 @@ fun ShipmentsTab(
                 },
                 label = "ShipmentListTransition"
             ) { tabIndex ->
+                val tabList = remember(shipments, tabIndex, searchQuery) {
+                    val base = if (tabIndex == 0) {
+                        shipments.filter { !isShipmentArchived(it) }
+                    } else {
+                        shipments.filter { isShipmentArchived(it) }
+                    }
+                    if (searchQuery.isBlank()) base
+                    else base.filter { s ->
+                        s.trackingNumber.contains(searchQuery, ignoreCase = true) ||
+                            (s.supplierName?.contains(searchQuery, ignoreCase = true) == true) ||
+                            (s.shippingCompany?.contains(searchQuery, ignoreCase = true) == true) ||
+                            (s.country?.contains(searchQuery, ignoreCase = true) == true)
+                    }
+                }
                 if (isLoading && shipments.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
-                } else if (filteredShipments.isEmpty()) {
+                } else if (tabList.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
@@ -291,9 +308,9 @@ fun ShipmentsTab(
                 } else {
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
-                        contentPadding = PaddingValues(bottom = 80.dp)
+                        contentPadding = PaddingValues(bottom = 84.dp)
                     ) {
-                        items(filteredShipments, key = { it.id }) { shipment ->
+                        items(tabList, key = { it.id }) { shipment ->
                             ShipmentCard(
                                 shipment = shipment,
                                 isArchived = tabIndex == 1,
@@ -476,6 +493,8 @@ fun ShipmentCard(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(end = 8.dp)
                             .clickable {
                                 clipboardManager.setText(AnnotatedString(shipment.trackingNumber))
                                 Toast.makeText(context, "Copied tracking: ${shipment.trackingNumber}", Toast.LENGTH_SHORT).show()
@@ -490,7 +509,10 @@ fun ShipmentCard(
                             text = shipment.trackingNumber,
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(

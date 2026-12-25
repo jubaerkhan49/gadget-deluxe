@@ -78,8 +78,8 @@ fun ShipmentDetailScreen(
     BackHandler(onBack = onBack)
 
     val totalCount = if (devicesInShipment.isNotEmpty()) devicesInShipment.size else shipment.devicesCount
-    val inStockCount = devicesInShipment.count { it.currentStatus == "IN_STOCK" }
-    val pendingCount = totalCount - inStockCount
+    val pendingCount = devicesInShipment.count { it.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true) }
+    val inStockCount = totalCount - pendingCount
     val progress = if (totalCount > 0) inStockCount.toFloat() / totalCount else 0f
 
     // Filter devices in shipment
@@ -91,9 +91,10 @@ fun ShipmentDetailScreen(
                 (dev.color?.contains(searchQuery, ignoreCase = true) == true) ||
                 (dev.capacity?.contains(searchQuery, ignoreCase = true) == true)
 
+            val isWaiting = dev.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true)
             val matchesFilter = when (statusFilter) {
-                "IN_STOCK" -> dev.currentStatus == "IN_STOCK"
-                "PENDING" -> dev.currentStatus != "IN_STOCK"
+                "IN_STOCK" -> !isWaiting
+                "PENDING" -> isWaiting
                 else -> true
             }
             matchesSearch && matchesFilter
@@ -365,9 +366,9 @@ fun ShipmentDetailScreen(
                             }
                         }
 
-                        // Receive All Action Button
+                        // Receive All Action Button (only when pending units remain)
                         AnimatedVisibility(
-                            visible = !showReceiveAllDateSection,
+                            visible = pendingCount > 0 && !showReceiveAllDateSection,
                             enter = fadeIn() + expandVertically(),
                             exit = fadeOut() + shrinkVertically()
                         ) {
@@ -629,7 +630,7 @@ fun ShipmentDetailScreen(
 
     // Scan-to-Receive Bottom Sheet
     if (showScanToReceiveSheet) {
-        val pendingDevices = devicesInShipment.filter { it.currentStatus != "IN_STOCK" }
+        val pendingDevices = devicesInShipment.filter { it.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true) }
         ModalBottomSheet(
             onDismissRequest = { showScanToReceiveSheet = false },
             containerColor = MaterialTheme.colorScheme.surface
@@ -833,8 +834,8 @@ fun ShipmentDetailScreen(
                     matched == null -> {
                         lastScanFeedback = false to "IMEI $code is not in this shipment batch"
                     }
-                    matched.currentStatus == "IN_STOCK" -> {
-                        lastScanFeedback = true to "Already in BD stock: ${matched.model} (${matched.imei})"
+                    !matched.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true) -> {
+                        lastScanFeedback = true to "Already received (${matched.statusDisplay ?: matched.currentStatus}): ${matched.model} (${matched.imei})"
                     }
                     else -> {
                         onUpdateDeviceStatus(matched.id, "IN_STOCK", receiveAllDate)
@@ -1081,10 +1082,10 @@ private fun ShipmentModelGroupCard(
     onToggleExpand: () -> Unit,
     onStatusChange: (DeviceDto, String, String?) -> Unit
 ) {
-    val inStockCount = remember(group.devices) {
-        group.devices.count { it.currentStatus.equals("IN_STOCK", ignoreCase = true) }
+    val pendingCount = remember(group.devices) {
+        group.devices.count { it.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true) }
     }
-    val pendingCount = group.devices.size - inStockCount
+    val inStockCount = group.devices.size - pendingCount
 
     val colorGroups = remember(group.devices) {
         group.devices
@@ -1288,10 +1289,10 @@ private fun ShipmentColorGroupSection(
     onStatusChange: (DeviceDto, String, String?) -> Unit
 ) {
     val swatchColor = remember(colorName) { resolveShipmentSwatchColor(colorName) }
-    val inStockCount = remember(devices) {
-        devices.count { it.currentStatus.equals("IN_STOCK", ignoreCase = true) }
+    val pendingCount = remember(devices) {
+        devices.count { it.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true) }
     }
-    val pendingCount = devices.size - inStockCount
+    val inStockCount = devices.size - pendingCount
 
     Column(
         modifier = Modifier

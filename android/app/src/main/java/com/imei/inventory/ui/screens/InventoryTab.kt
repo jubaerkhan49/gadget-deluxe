@@ -76,7 +76,10 @@ fun InventoryTab(
 
     LaunchedEffect(showSearchBar) {
         if (showSearchBar) {
-            searchFocusRequester.requestFocus()
+            kotlinx.coroutines.delay(120)
+            try {
+                searchFocusRequester.requestFocus()
+            } catch (_: Exception) { }
         }
     }
 
