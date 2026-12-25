@@ -1026,7 +1026,8 @@ class MainActivity : FragmentActivity() {
                                                         scannedImeiForAdd = null
                                                         showAddDeviceDialog = true
                                                     }
-                                                }
+                                                },
+                                                onOpenMarkSold = { dev -> deviceForMarkSold = dev }
                                             )
                                             2 -> {
                                                 if (isAdmin) {

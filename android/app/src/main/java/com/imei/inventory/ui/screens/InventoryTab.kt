@@ -1,5 +1,8 @@
 package com.imei.inventory.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -7,21 +10,33 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.imei.inventory.data.model.DeviceDto
+import com.imei.inventory.data.model.UserDto
 import com.imei.inventory.ui.theme.*
 import com.imei.inventory.ui.components.CopyableText
 import com.imei.inventory.ui.components.DeviceCameraBadge
@@ -37,10 +52,14 @@ fun InventoryTab(
     viewModel: MainInventoryViewModel,
     initialTab: Int = 0,
     onSelectDevice: (DeviceDto) -> Unit,
-    onOpenAddDevice: () -> Unit
+    onOpenAddDevice: () -> Unit,
+    onOpenMarkSold: (DeviceDto) -> Unit = {}
 ) {
     // 0 = Active Inventory, 1 = B2B Wholesale, 2 = Archive / Sold
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
+    var isGroupedView by remember { mutableStateOf(true) }
+    val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
+    var deviceForCustody by remember { mutableStateOf<DeviceDto?>(null) }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedVariantFilter by remember { mutableStateOf<String?>(null) }
@@ -48,6 +67,7 @@ fun InventoryTab(
     val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsState()
 
     val devices by viewModel.devices.collectAsState()
+    val users by viewModel.users.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
 
     val activeCount = remember(devices) {
@@ -372,37 +392,84 @@ fun InventoryTab(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Results count + reset button
+            // Results count + View Mode Toggle + Clear Filters
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${filteredDevices.size} ${if (selectedTab == 0) "Active" else "Archived"} Devices Listed",
+                    text = "${filteredDevices.size} ${if (selectedTab == 0) "Active" else if (selectedTab == 1) "B2B" else "Archived"} Devices",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
-                if (selectedStatusFilter != null || selectedVariantFilter != null || selectedOwnerFilter != null || searchQuery.isNotBlank()) {
-                    Text(
-                        text = "Clear Filters",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable {
-                            searchQuery = ""
-                            selectedVariantFilter = null
-                            selectedOwnerFilter = null
-                            viewModel.setStatusFilter(null)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (selectedStatusFilter != null || selectedVariantFilter != null || selectedOwnerFilter != null || searchQuery.isNotBlank()) {
+                        Text(
+                            text = "Clear Filters",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable {
+                                searchQuery = ""
+                                selectedVariantFilter = null
+                                selectedOwnerFilter = null
+                                viewModel.setStatusFilter(null)
+                            }
+                        )
+                    }
+                    if (selectedTab == 0) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(percent = 50))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .clickable { isGroupedView = !isGroupedView }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isGroupedView) Icons.Default.Layers else Icons.Default.ViewAgenda,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (isGroupedView) "Grouped" else "Flat List",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                    )
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Compact Devices List
+            val groupedDevices = remember(filteredDevices) {
+                filteredDevices.groupBy { dev ->
+                    DeviceGroupKey(
+                        model = dev.model.trim(),
+                        capacity = dev.capacity?.trim().orEmpty(),
+                        variant = dev.variant?.trim().orEmpty()
+                    )
+                }.entries.map { (key, list) ->
+                    DeviceModelGroup(
+                        keyString = "${key.model}|${key.capacity}|${key.variant}",
+                        model = key.model,
+                        capacity = key.capacity.ifBlank { null },
+                        variant = key.variant.ifBlank { null },
+                        devices = list
+                    )
+                }
+            }
+
+            // Devices List (Model-Grouped or Flat with Swipe Actions)
             if (isLoading && filteredDevices.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
@@ -419,27 +486,79 @@ fun InventoryTab(
                         fontSize = 13.sp
                     )
                 }
+            } else if (selectedTab == 0 && isGroupedView) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(groupedDevices, key = { it.keyString }) { group ->
+                        val isExpanded = searchQuery.isNotBlank() || (expandedGroups[group.keyString] == true)
+                        ModelGroupCard(
+                            group = group,
+                            isExpanded = isExpanded,
+                            onToggleExpand = {
+                                expandedGroups[group.keyString] = !isExpanded
+                            },
+                            onSelectDevice = onSelectDevice,
+                            onSwipeAssign = { dev -> deviceForCustody = dev },
+                            onSwipeMarkSold = { dev -> onOpenMarkSold(dev) },
+                            onStatusChange = { dev, newStatus ->
+                                viewModel.updateDevice(token, dev.id, mapOf("current_status" to newStatus)) {}
+                            }
+                        )
+                    }
+                }
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(filteredDevices) { device ->
-                        CompactDeviceCard(
-                            device = device,
-                            isArchiveView = selectedTab == 2,
-                            onClick = { onSelectDevice(device) },
-                            onStatusChange = { newStatus ->
-                                viewModel.updateDevice(token, device.id, mapOf("current_status" to newStatus)) {}
-                            },
-                            onRestoreToStock = {
-                                viewModel.updateDevice(token, device.id, mapOf("current_status" to "IN_STOCK")) {}
+                    items(filteredDevices, key = { it.id }) { device ->
+                        val cardContent = @Composable {
+                            CompactDeviceCard(
+                                device = device,
+                                isArchiveView = selectedTab == 2,
+                                onClick = { onSelectDevice(device) },
+                                onStatusChange = { newStatus ->
+                                    viewModel.updateDevice(token, device.id, mapOf("current_status" to newStatus)) {}
+                                },
+                                onRestoreToStock = {
+                                    viewModel.updateDevice(token, device.id, mapOf("current_status" to "IN_STOCK")) {}
+                                }
+                            )
+                        }
+                        if (selectedTab == 0) {
+                            SwipeableDeviceRow(
+                                onSwipeAssign = { deviceForCustody = device },
+                                onSwipeMarkSold = { onOpenMarkSold(device) }
+                            ) {
+                                cardContent()
                             }
-                        )
+                        } else {
+                            cardContent()
+                        }
                     }
                 }
             }
         }
+    }
+
+    // Quick Assign Custody Bottom Sheet (triggered by Swipe Right)
+    deviceForCustody?.let { targetDevice ->
+        AssignCustodyBottomSheet(
+            device = targetDevice,
+            users = users,
+            onDismiss = { deviceForCustody = null },
+            onSelectOwner = { userId ->
+                viewModel.updateDevice(
+                    token = token,
+                    deviceId = targetDevice.id,
+                    updates = mapOf("current_owner" to userId)
+                ) {
+                    deviceForCustody = null
+                }
+            }
+        )
     }
 }
 
@@ -655,6 +774,566 @@ fun CompactDeviceCard(
                                 }
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class DeviceGroupKey(
+    val model: String,
+    val capacity: String,
+    val variant: String
+)
+
+private data class DeviceModelGroup(
+    val keyString: String,
+    val model: String,
+    val capacity: String?,
+    val variant: String?,
+    val devices: List<DeviceDto>
+)
+
+@Composable
+private fun ModelGroupCard(
+    group: DeviceModelGroup,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onSelectDevice: (DeviceDto) -> Unit,
+    onSwipeAssign: (DeviceDto) -> Unit,
+    onSwipeMarkSold: (DeviceDto) -> Unit,
+    onStatusChange: (DeviceDto, String) -> Unit
+) {
+    val inStockCount = remember(group.devices) {
+        group.devices.count { it.currentStatus.equals("IN_STOCK", ignoreCase = true) }
+    }
+    val repairCount = remember(group.devices) {
+        group.devices.count { it.currentStatus.equals("UNDER_REPAIR", ignoreCase = true) }
+    }
+    val waitingCount = remember(group.devices) {
+        group.devices.count { it.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true) }
+    }
+    val assignedCount = remember(group.devices) {
+        group.devices.count { !it.currentOwnerName.isNullOrBlank() }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            color = if (isExpanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Group Header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleExpand() }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = group.model,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        group.capacity?.let { cap ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = cap,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        VariantBadge(group.variant)
+                    }
+
+                    Spacer(modifier = Modifier.height(5.dp))
+
+                    // Mini status breakdown strip
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (inStockCount > 0) {
+                            Text(
+                                text = "$inStockCount In Stock",
+                                color = AccentEmerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (assignedCount > 0) {
+                            Text(
+                                text = "• $assignedCount Assigned",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        if (repairCount > 0) {
+                            Text(
+                                text = "• $repairCount Repair",
+                                color = MaterialTheme.colorScheme.tertiary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        if (waitingCount > 0) {
+                            Text(
+                                text = "• $waitingCount Transit",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "${group.devices.size} ${if (group.devices.size == 1) "unit" else "units"}",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (isExpanded) "Collapse" else "Expand",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // Expanded Device Rows
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically(),
+                exit = shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                    group.devices.forEach { device ->
+                        SwipeableDeviceRow(
+                            onSwipeAssign = { onSwipeAssign(device) },
+                            onSwipeMarkSold = { onSwipeMarkSold(device) }
+                        ) {
+                            GroupedDeviceRow(
+                                device = device,
+                                onClick = { onSelectDevice(device) },
+                                onStatusChange = { newStatus -> onStatusChange(device, newStatus) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupedDeviceRow(
+    device: DeviceDto,
+    onClick: () -> Unit,
+    onStatusChange: (String) -> Unit
+) {
+    var expandedMenu by remember { mutableStateOf(false) }
+    val batteryColor = when {
+        device.batteryHealth == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        device.batteryHealth >= 90 -> AccentEmerald
+        device.batteryHealth >= 80 -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.error
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(12.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            0.75.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+        )
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f, fill = false)
+                ) {
+                    CopyableText(label = "IMEI", value = device.imei)
+                    val photoCount = device.allPhotos.size
+                    if (photoCount > 0) {
+                        DeviceCameraBadge(count = photoCount)
+                    }
+                }
+                StatusBadge(device.currentStatus, device.statusDisplay)
+            }
+
+            Spacer(modifier = Modifier.height(5.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Color + Battery + Owner pills
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (!device.color.isNullOrBlank()) {
+                        Text(
+                            text = device.color,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (device.batteryHealth != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(batteryColor.copy(alpha = 0.14f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                text = "🔋 ${device.batteryHealth}%",
+                                color = batteryColor,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    val ownerName = device.currentOwnerName?.takeIf { it.isNotBlank() } ?: "Unassigned"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = if (device.currentOwnerName.isNullOrBlank())
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = ownerName,
+                            color = if (device.currentOwnerName.isNullOrBlank())
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurface,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Box {
+                    Text(
+                        text = "Status ▾",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { expandedMenu = true }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                    DropdownMenu(
+                        expanded = expandedMenu,
+                        onDismissRequest = { expandedMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("In Stock", fontSize = 13.sp) },
+                            onClick = {
+                                expandedMenu = false
+                                onStatusChange("IN_STOCK")
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Under Repair", fontSize = 13.sp) },
+                            onClick = {
+                                expandedMenu = false
+                                onStatusChange("UNDER_REPAIR")
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sold (Archive)", fontSize = 13.sp) },
+                            onClick = {
+                                expandedMenu = false
+                                onStatusChange("SOLD")
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableDeviceRow(
+    onSwipeAssign: () -> Unit,
+    onSwipeMarkSold: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSwipeAssign()
+                    false
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSwipeMarkSold()
+                    false
+                }
+                SwipeToDismissBoxValue.Settled -> false
+            }
+        }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        backgroundContent = {
+            val direction = dismissState.dismissDirection
+            val isAssign = direction == SwipeToDismissBoxValue.StartToEnd
+            val bgColor = when (direction) {
+                SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primary
+                SwipeToDismissBoxValue.EndToStart -> AccentEmerald
+                SwipeToDismissBoxValue.Settled -> Color.Transparent
+            }
+            val alignment = if (isAssign) Alignment.CenterStart else Alignment.CenterEnd
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(bgColor)
+                    .padding(horizontal = 16.dp),
+                contentAlignment = alignment
+            ) {
+                if (direction != SwipeToDismissBoxValue.Settled) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isAssign) {
+                            Icon(
+                                imageVector = Icons.Default.PersonAdd,
+                                contentDescription = "Assign Custody",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Assign Custody",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else {
+                            Text(
+                                text = "Mark Sold",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Icon(
+                                imageVector = Icons.Default.Sell,
+                                contentDescription = "Mark Sold",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        content = { content() }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AssignCustodyBottomSheet(
+    device: DeviceDto,
+    users: List<UserDto>,
+    onDismiss: () -> Unit,
+    onSelectOwner: (Int?) -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Text(
+                text = "Assign Device Custody",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "${device.model} • IMEI ${device.imei}",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Unassign option
+            val isCurrentlyUnassigned = device.currentOwner == null
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (isCurrentlyUnassigned) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                        else MaterialTheme.colorScheme.surfaceContainerLow
+                    )
+                    .clickable { onSelectOwner(null) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Unassigned (Shop Stock)",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (isCurrentlyUnassigned) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            users.forEach { user ->
+                val isSelected = device.currentOwner == user.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            else MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                        .clickable { onSelectOwner(user.id) }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = user.displayName.take(1).uppercase(),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = user.displayName,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "@${user.username}",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
