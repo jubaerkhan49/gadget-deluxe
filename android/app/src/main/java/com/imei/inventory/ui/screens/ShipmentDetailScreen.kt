@@ -26,6 +26,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -41,7 +43,6 @@ import com.imei.inventory.ui.components.ExpressiveSearchBar
 import com.imei.inventory.ui.components.StatusBadge
 import com.imei.inventory.ui.components.VariantBadge
 import com.imei.inventory.ui.components.formatDateToDDMMYYYY
-import com.imei.inventory.ui.dialogs.CameraBarcodeScannerDialog
 import com.imei.inventory.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -62,16 +63,18 @@ fun ShipmentDetailScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     var searchQuery by remember { mutableStateOf("") }
+    var showSearchBar by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
     var statusFilter by remember { mutableStateOf("ALL") } // "ALL" | "IN_STOCK" | "PENDING"
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showReceiveAllDateSection by remember { mutableStateOf(false) }
-    var showScanToReceiveSheet by remember { mutableStateOf(false) }
-    var showScanCamera by remember { mutableStateOf(false) }
-    var lastScanFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
-    var receiveAllDate by remember {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        mutableStateOf(shipment.receiveDate?.take(10) ?: sdf.format(Date()))
+    LaunchedEffect(showSearchBar) {
+        if (showSearchBar) {
+            kotlinx.coroutines.delay(120)
+            try {
+                searchFocusRequester.requestFocus()
+            } catch (_: Exception) { }
+        }
     }
 
     // Intercept back button to return to Shipments list
@@ -81,6 +84,9 @@ fun ShipmentDetailScreen(
     val pendingCount = devicesInShipment.count { it.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true) }
     val inStockCount = totalCount - pendingCount
     val progress = if (totalCount > 0) inStockCount.toFloat() / totalCount else 0f
+    val lastBdReceivedDate = remember(devicesInShipment) {
+        devicesInShipment.mapNotNull { it.receivedDateBd?.takeIf { d -> d.isNotBlank() } }.maxOrNull()
+    }
 
     // Filter devices in shipment
     val filteredDevices = remember(devicesInShipment, searchQuery, statusFilter) {
@@ -193,6 +199,28 @@ fun ShipmentDetailScreen(
                 )
             )
         },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    if (showSearchBar) {
+                        searchQuery = ""
+                        showSearchBar = false
+                    } else {
+                        showSearchBar = true
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.size(56.dp)
+            ) {
+                Icon(
+                    imageVector = if (showSearchBar) Icons.Default.Close else Icons.Default.Search,
+                    contentDescription = if (showSearchBar) "Close Search" else "Search Devices",
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
         LazyColumn(
@@ -201,7 +229,7 @@ fun ShipmentDetailScreen(
                 .padding(paddingValues)
                 .padding(horizontal = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+            contentPadding = PaddingValues(top = 8.dp, bottom = 84.dp)
         ) {
             // 1. Batch Hero Details Card
             item {
@@ -320,166 +348,17 @@ fun ShipmentDetailScreen(
                                         fontSize = 11.5.sp
                                     )
                                 }
-                                shipment.createdAt?.let { date ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text("Registered in ERP:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
-                                        Text(
-                                            text = formatDateToDDMMYYYY(date),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 11.5.sp
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // Scan-to-Receive + Receive All Action Buttons
-                        if (pendingCount > 0) {
-                            Button(
-                                onClick = {
-                                    lastScanFeedback = null
-                                    showScanToReceiveSheet = true
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(40.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.QrCodeScanner,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Scan-to-Receive ($pendingCount Pending)",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-
-                        // Receive All Action Button (only when pending units remain)
-                        AnimatedVisibility(
-                            visible = pendingCount > 0 && !showReceiveAllDateSection,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
-                        ) {
-                            Button(
-                                onClick = { showReceiveAllDateSection = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(38.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Receive All Devices into Stock (BD)",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-
-                        // Expandable Receive All Date Selector
-                        AnimatedVisibility(
-                            visible = showReceiveAllDateSection,
-                            enter = fadeIn() + expandVertically(),
-                            exit = fadeOut() + shrinkVertically()
-                        ) {
-                            Surface(
-                                color = AccentEmerald.copy(alpha = 0.09f),
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, AccentEmerald.copy(alpha = 0.35f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
+                                    Text("Last BD Received:", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.5.sp)
                                     Text(
-                                        text = "Select BD In-Stock Arrival Date:",
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold
+                                        text = formatDateToDDMMYYYY(lastBdReceivedDate, "Pending"),
+                                        color = if (lastBdReceivedDate != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp
                                     )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                val cal = Calendar.getInstance()
-                                                try {
-                                                    val parts = receiveAllDate.split("-")
-                                                    if (parts.size == 3) {
-                                                        cal.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt())
-                                                    }
-                                                } catch (_: Exception) { }
-
-                                                DatePickerDialog(
-                                                    context,
-                                                    { _, y, m, d ->
-                                                        receiveAllDate = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
-                                                    },
-                                                    cal.get(Calendar.YEAR),
-                                                    cal.get(Calendar.MONTH),
-                                                    cal.get(Calendar.DAY_OF_MONTH)
-                                                ).show()
-                                            },
-                                            shape = RoundedCornerShape(8.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                            modifier = Modifier.weight(1f).height(34.dp)
-                                        ) {
-                                            Text(
-                                                text = "📅 $receiveAllDate",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-
-                                        Button(
-                                            onClick = {
-                                                showReceiveAllDateSection = false
-                                                onReceiveAllToInStock(receiveAllDate)
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald),
-                                            shape = RoundedCornerShape(8.dp),
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                                            modifier = Modifier.height(34.dp)
-                                        ) {
-                                            Text("Confirm All", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                        }
-
-                                        IconButton(
-                                            onClick = { showReceiveAllDateSection = false },
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Cancel",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -487,14 +366,21 @@ fun ShipmentDetailScreen(
                 }
             }
 
-            // 2. Search & Filter Bar
+            // 2. Collapsible Search & Filter Bar
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ExpressiveSearchBar(
-                        query = searchQuery,
-                        onQueryChange = { searchQuery = it },
-                        placeholder = "Search ${devicesInShipment.size} devices by model, IMEI, specs..."
-                    )
+                    AnimatedVisibility(
+                        visible = showSearchBar || searchQuery.isNotBlank(),
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        ExpressiveSearchBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            placeholder = "Search ${devicesInShipment.size} devices by model, IMEI, specs...",
+                            modifier = Modifier.focusRequester(searchFocusRequester)
+                        )
+                    }
 
                     // Filter Chips Row
                     Row(
@@ -623,224 +509,6 @@ fun ShipmentDetailScreen(
                     modifier = Modifier.height(34.dp)
                 ) {
                     Text("Cancel", fontSize = 12.sp)
-                }
-            }
-        )
-    }
-
-    // Scan-to-Receive Bottom Sheet
-    if (showScanToReceiveSheet) {
-        val pendingDevices = devicesInShipment.filter { it.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true) }
-        ModalBottomSheet(
-            onDismissRequest = { showScanToReceiveSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .padding(bottom = 26.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Scan-to-Receive Mode",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "$inStockCount of $totalCount checked into BD stock",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        color = if (pendingDevices.isEmpty()) AccentEmerald.copy(alpha = 0.14f)
-                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(percent = 50)
-                    ) {
-                        Text(
-                            text = if (pendingDevices.isEmpty()) "All Done" else "${pendingDevices.size} left",
-                            color = if (pendingDevices.isEmpty()) AccentEmerald else MaterialTheme.colorScheme.primary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(percent = 50)),
-                    color = AccentEmerald,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                )
-
-                // Last Scan Feedback Banner
-                lastScanFeedback?.let { (isSuccess, msg) ->
-                    Surface(
-                        color = if (isSuccess) AccentEmerald.copy(alpha = 0.12f)
-                        else MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSuccess) AccentEmerald.copy(alpha = 0.35f)
-                            else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = if (isSuccess) AccentEmerald else MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = msg,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                // Scan Button
-                if (pendingDevices.isNotEmpty()) {
-                    Button(
-                        onClick = { showScanCamera = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.QrCodeScanner,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (lastScanFeedback == null) "Open Barcode Scanner" else "Scan Next Device",
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-
-                    Text(
-                        text = "Remaining in Transit (${pendingDevices.size})",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.heightIn(max = 240.dp)
-                    ) {
-                        items(pendingDevices, key = { it.id }) { dev ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                        Text(
-                                            text = dev.model,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "IMEI: ${dev.imei}",
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    FilledTonalButton(
-                                        onClick = {
-                                            onUpdateDeviceStatus(dev.id, "IN_STOCK", receiveAllDate)
-                                            lastScanFeedback = true to "Checked in: ${dev.model} (${dev.imei})"
-                                        },
-                                        shape = RoundedCornerShape(percent = 50),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                        modifier = Modifier.height(28.dp)
-                                    ) {
-                                        Text("Receive", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Button(
-                        onClick = { showScanToReceiveSheet = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(42.dp)
-                    ) {
-                        Text(
-                            text = "All Units Received! Done",
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    if (showScanCamera) {
-        CameraBarcodeScannerDialog(
-            onDismiss = { showScanCamera = false },
-            onBarcodeScanned = { result ->
-                showScanCamera = false
-                val code = result.primaryImei.trim()
-                val matched = devicesInShipment.find { dev ->
-                    dev.imei.equals(code, ignoreCase = true) ||
-                        dev.imei2?.equals(code, ignoreCase = true) == true ||
-                        dev.serialNumber?.equals(code, ignoreCase = true) == true
-                }
-                when {
-                    matched == null -> {
-                        lastScanFeedback = false to "IMEI $code is not in this shipment batch"
-                    }
-                    !matched.currentStatus.equals("WAITING_SHIPMENT", ignoreCase = true) -> {
-                        lastScanFeedback = true to "Already received (${matched.statusDisplay ?: matched.currentStatus}): ${matched.model} (${matched.imei})"
-                    }
-                    else -> {
-                        onUpdateDeviceStatus(matched.id, "IN_STOCK", receiveAllDate)
-                        lastScanFeedback = true to "Checked in: ${matched.model} (${matched.imei})"
-                    }
                 }
             }
         )
