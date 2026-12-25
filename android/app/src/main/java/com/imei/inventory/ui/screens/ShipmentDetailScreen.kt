@@ -23,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +39,7 @@ import com.imei.inventory.ui.components.ExpressiveSearchBar
 import com.imei.inventory.ui.components.StatusBadge
 import com.imei.inventory.ui.components.VariantBadge
 import com.imei.inventory.ui.components.formatDateToDDMMYYYY
+import com.imei.inventory.ui.dialogs.CameraBarcodeScannerDialog
 import com.imei.inventory.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -61,6 +63,9 @@ fun ShipmentDetailScreen(
     var statusFilter by remember { mutableStateOf("ALL") } // "ALL" | "IN_STOCK" | "PENDING"
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showReceiveAllDateSection by remember { mutableStateOf(false) }
+    var showScanToReceiveSheet by remember { mutableStateOf(false) }
+    var showScanCamera by remember { mutableStateOf(false) }
+    var lastScanFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     var receiveAllDate by remember {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
@@ -307,6 +312,35 @@ fun ShipmentDetailScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+
+                        // Scan-to-Receive + Receive All Action Buttons
+                        if (pendingCount > 0) {
+                            Button(
+                                onClick = {
+                                    lastScanFeedback = null
+                                    showScanToReceiveSheet = true
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCodeScanner,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Scan-to-Receive ($pendingCount Pending)",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
                             }
                         }
 
@@ -559,6 +593,224 @@ fun ShipmentDetailScreen(
                     modifier = Modifier.height(34.dp)
                 ) {
                     Text("Cancel", fontSize = 12.sp)
+                }
+            }
+        )
+    }
+
+    // Scan-to-Receive Bottom Sheet
+    if (showScanToReceiveSheet) {
+        val pendingDevices = devicesInShipment.filter { it.currentStatus != "IN_STOCK" }
+        ModalBottomSheet(
+            onDismissRequest = { showScanToReceiveSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(bottom = 26.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Scan-to-Receive Mode",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "$inStockCount of $totalCount checked into BD stock",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Surface(
+                        color = if (pendingDevices.isEmpty()) AccentEmerald.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(percent = 50)
+                    ) {
+                        Text(
+                            text = if (pendingDevices.isEmpty()) "All Done" else "${pendingDevices.size} left",
+                            color = if (pendingDevices.isEmpty()) AccentEmerald else MaterialTheme.colorScheme.primary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(percent = 50)),
+                    color = AccentEmerald,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                )
+
+                // Last Scan Feedback Banner
+                lastScanFeedback?.let { (isSuccess, msg) ->
+                    Surface(
+                        color = if (isSuccess) AccentEmerald.copy(alpha = 0.12f)
+                        else MaterialTheme.colorScheme.error.copy(alpha = 0.10f),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSuccess) AccentEmerald.copy(alpha = 0.35f)
+                            else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isSuccess) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = if (isSuccess) AccentEmerald else MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = msg,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+
+                // Scan Button
+                if (pendingDevices.isNotEmpty()) {
+                    Button(
+                        onClick = { showScanCamera = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.QrCodeScanner,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (lastScanFeedback == null) "Open Barcode Scanner" else "Scan Next Device",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+
+                    Text(
+                        text = "Remaining in Transit (${pendingDevices.size})",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.heightIn(max = 240.dp)
+                    ) {
+                        items(pendingDevices, key = { it.id }) { dev ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = dev.model,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "IMEI: ${dev.imei}",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            onUpdateDeviceStatus(dev.id, "IN_STOCK", receiveAllDate)
+                                            lastScanFeedback = true to "Checked in: ${dev.model} (${dev.imei})"
+                                        },
+                                        shape = RoundedCornerShape(percent = 50),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(28.dp)
+                                    ) {
+                                        Text("Receive", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = { showScanToReceiveSheet = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        Text(
+                            text = "All Units Received! Done",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showScanCamera) {
+        CameraBarcodeScannerDialog(
+            onDismiss = { showScanCamera = false },
+            onBarcodeScanned = { result ->
+                showScanCamera = false
+                val code = result.primaryImei.trim()
+                val matched = devicesInShipment.find { dev ->
+                    dev.imei.equals(code, ignoreCase = true) ||
+                        dev.imei2?.equals(code, ignoreCase = true) == true ||
+                        dev.serialNumber?.equals(code, ignoreCase = true) == true
+                }
+                when {
+                    matched == null -> {
+                        lastScanFeedback = false to "IMEI $code is not in this shipment batch"
+                    }
+                    matched.currentStatus == "IN_STOCK" -> {
+                        lastScanFeedback = true to "Already in BD stock: ${matched.model} (${matched.imei})"
+                    }
+                    else -> {
+                        onUpdateDeviceStatus(matched.id, "IN_STOCK", receiveAllDate)
+                        lastScanFeedback = true to "Checked in: ${matched.model} (${matched.imei})"
+                    }
                 }
             }
         )

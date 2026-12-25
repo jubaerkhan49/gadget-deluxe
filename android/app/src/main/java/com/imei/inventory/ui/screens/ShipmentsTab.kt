@@ -485,6 +485,45 @@ fun ShipmentCard(
                 }
             }
 
+            // Batch Progress Bar & Unit Shipping Cost
+            if (count > 0) {
+                val progress = (receivedCount.toFloat() / count.toFloat()).coerceIn(0f, 1f)
+                val pct = (progress * 100).toInt()
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isArchived) "100% Received ($count/$count)"
+                            else "$receivedCount / $count Received ($pct%)",
+                            color = if (isArchived || receivedCount == count) AccentEmerald else MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        val unitCost = shipment.unitShippingCost?.toDoubleOrNull()
+                        if (unitCost != null && unitCost > 0.0) {
+                            Text(
+                                text = "Freight/unit: ৳${Math.round(unitCost).toInt()}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(percent = 50)),
+                        color = if (isArchived || receivedCount == count) AccentEmerald else MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                }
+            }
+
             // Bottom: Date (left) + Action Buttons (right)
             Row(
                 modifier = Modifier.fillMaxWidth(),
