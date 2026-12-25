@@ -8,7 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,11 +50,19 @@ import com.imei.inventory.viewmodel.MainInventoryViewModel
 fun ShipmentsTab(
     token: String,
     viewModel: MainInventoryViewModel,
+    selectedTab: Int = 0,
+    onSelectedTabChange: ((Int) -> Unit)? = null,
+    activeListState: LazyListState = rememberLazyListState(),
+    archiveListState: LazyListState = rememberLazyListState(),
     onSelectShipment: (ShipmentDto) -> Unit,
     onOpenAddShipment: () -> Unit
 ) {
     // 0 = Active Shipment, 1 = Archive (Completed Batches)
-    var selectedTab by remember { mutableStateOf(0) }
+    var localSelectedTab by remember { mutableStateOf(selectedTab) }
+    val currentTab = if (onSelectedTabChange != null) selectedTab else localSelectedTab
+    fun updateTab(tab: Int) {
+        if (onSelectedTabChange != null) onSelectedTabChange(tab) else localSelectedTab = tab
+    }
     var searchQuery by remember { mutableStateOf("") }
     var showSearchBar by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
@@ -90,8 +100,8 @@ fun ShipmentsTab(
         shipments.count { isShipmentArchived(it) }
     }
 
-    val filteredShipments = remember(shipments, selectedTab, searchQuery) {
-        val tabFiltered = if (selectedTab == 0) {
+    val filteredShipments = remember(shipments, currentTab, searchQuery) {
+        val tabFiltered = if (currentTab == 0) {
             shipments.filter { !isShipmentArchived(it) }
         } else {
             shipments.filter { isShipmentArchived(it) }
@@ -141,22 +151,22 @@ fun ShipmentsTab(
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             val activeBgColor by animateColorAsState(
-                targetValue = if (selectedTab == 0) MaterialTheme.colorScheme.primary else Color.Transparent,
+                targetValue = if (currentTab == 0) MaterialTheme.colorScheme.primary else Color.Transparent,
                 animationSpec = tween(220),
                 label = "activeBg"
             )
             val activeContentColor by animateColorAsState(
-                targetValue = if (selectedTab == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                targetValue = if (currentTab == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                 animationSpec = tween(220),
                 label = "activeContent"
             )
             val archiveBgColor by animateColorAsState(
-                targetValue = if (selectedTab == 1) MaterialTheme.colorScheme.primary else Color.Transparent,
+                targetValue = if (currentTab == 1) MaterialTheme.colorScheme.primary else Color.Transparent,
                 animationSpec = tween(220),
                 label = "archiveBg"
             )
             val archiveContentColor by animateColorAsState(
-                targetValue = if (selectedTab == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                targetValue = if (currentTab == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                 animationSpec = tween(220),
                 label = "archiveContent"
             )
@@ -178,7 +188,7 @@ fun ShipmentsTab(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(percent = 50))
                         .background(activeBgColor)
-                        .clickable { selectedTab = 0 },
+                        .clickable { updateTab(0) },
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -196,7 +206,7 @@ fun ShipmentsTab(
                             text = "Active Shipment ($activeCount)",
                             color = activeContentColor,
                             fontSize = 12.sp,
-                            fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium
+                            fontWeight = if (currentTab == 0) FontWeight.Bold else FontWeight.Medium
                         )
                     }
                 }
@@ -208,7 +218,7 @@ fun ShipmentsTab(
                         .fillMaxHeight()
                         .clip(RoundedCornerShape(percent = 50))
                         .background(archiveBgColor)
-                        .clickable { selectedTab = 1 },
+                        .clickable { updateTab(1) },
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
@@ -226,7 +236,7 @@ fun ShipmentsTab(
                             text = "Archive ($archiveCount)",
                             color = archiveContentColor,
                             fontSize = 12.sp,
-                            fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium
+                            fontWeight = if (currentTab == 1) FontWeight.Bold else FontWeight.Medium
                         )
                     }
                 }
@@ -244,7 +254,7 @@ fun ShipmentsTab(
                     ExpressiveSearchBar(
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
-                        placeholder = if (selectedTab == 0) "Search active batches by tracking, supplier, agent..." else "Search archived batches...",
+                        placeholder = if (currentTab == 0) "Search active batches by tracking, supplier, agent..." else "Search archived batches...",
                         modifier = Modifier.focusRequester(searchFocusRequester)
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -252,7 +262,7 @@ fun ShipmentsTab(
             }
 
             AnimatedContent(
-                targetState = selectedTab,
+                targetState = currentTab,
                 transitionSpec = {
                     fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
                         .togetherWith(fadeOut(animationSpec = tween(100, easing = FastOutLinearInEasing)))
@@ -307,6 +317,7 @@ fun ShipmentsTab(
                     }
                 } else {
                     LazyColumn(
+                        state = if (tabIndex == 0) activeListState else archiveListState,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(bottom = 84.dp)
                     ) {

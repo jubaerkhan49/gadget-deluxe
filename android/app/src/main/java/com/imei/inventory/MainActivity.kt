@@ -160,6 +160,9 @@ class MainActivity : FragmentActivity() {
                     var currentUser by remember { mutableStateOf<UserDto?>(prefsManager.getSavedUser()) }
                     var selectedTab by remember { mutableStateOf(0) }
                     var inventorySubTab by remember { mutableStateOf(0) }
+                    var shipmentsSubTab by remember { mutableStateOf(0) }
+                    val shipmentsActiveListState = androidx.compose.foundation.lazy.rememberLazyListState()
+                    val shipmentsArchiveListState = androidx.compose.foundation.lazy.rememberLazyListState()
                     var selectedDeviceForDetail by remember { mutableStateOf<DeviceDto?>(null) }
                     var selectedShipmentForDetail by remember { mutableStateOf<ShipmentDto?>(null) }
                     var selectedShipmentForEdit by remember { mutableStateOf<ShipmentDto?>(null) }
@@ -1034,6 +1037,10 @@ class MainActivity : FragmentActivity() {
                                                     ShipmentsTab(
                                                         token = token,
                                                         viewModel = mainViewModel,
+                                                        selectedTab = shipmentsSubTab,
+                                                        onSelectedTabChange = { shipmentsSubTab = it },
+                                                        activeListState = shipmentsActiveListState,
+                                                        archiveListState = shipmentsArchiveListState,
                                                         onSelectShipment = { shipment -> selectedShipmentForDetail = shipment },
                                                         onOpenAddShipment = { showAddShipmentDialog = true }
                                                     )

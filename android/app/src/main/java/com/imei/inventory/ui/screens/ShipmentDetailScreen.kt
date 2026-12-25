@@ -873,59 +873,31 @@ fun ShipmentPageDeviceCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Row 1: Model Title + Specs (Left) | Badges (Right)
+            // Row 1: Copyable IMEI (Left) | Status Badge (Right)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f, fill = false).padding(end = 6.dp)
-                ) {
-                    Text(
-                        text = device.model,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val specs = listOfNotNull(device.capacity, device.color).filter { it.isNotBlank() }
-                    if (specs.isNotEmpty()) {
-                        Text(
-                            text = " • " + specs.joinToString(" • "),
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                Box(modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)) {
+                    CopyableText(label = "IMEI", value = device.imei)
                 }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    VariantBadge(device.variant)
-                    StatusBadge(device.currentStatus, device.statusDisplay)
-                }
+                StatusBadge(device.currentStatus, device.statusDisplay)
             }
 
-            // Row 2: Copyable IMEI (Left) | BD Date & Quick Actions (Right)
+            // Row 2: BD Date + Battery (Left) | Change Status Button (Right)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CopyableText(label = "IMEI", value = device.imei)
-
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 ) {
                     if (!device.receivedDateBd.isNullOrBlank()) {
                         Surface(
@@ -937,59 +909,74 @@ fun ShipmentPageDeviceCard(
                                 color = AccentEmerald,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
+                    } else if (device.batteryHealth != null) {
+                        Text(
+                            text = "🔋 ${device.batteryHealth}%${device.batteryCycle?.let { " • ${it}c" } ?: ""}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    } else {
+                        Text(
+                            text = "Pending BD arrival",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Box {
+                    Surface(
+                        onClick = { expandedMenu = true },
+                        shape = RoundedCornerShape(percent = 50),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = "Change ▾",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
                     }
 
-                    Box {
-                        Surface(
-                            onClick = { expandedMenu = true },
-                            shape = RoundedCornerShape(percent = 50),
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Change ▾",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                    DropdownMenu(
+                        expanded = expandedMenu,
+                        onDismissRequest = { expandedMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("In Stock", fontSize = 12.5.sp, color = AccentEmerald, fontWeight = FontWeight.Bold) },
+                            onClick = {
+                                expandedMenu = false
+                                showReceiveDateInput = true
                             }
-                        }
-
-                        DropdownMenu(
-                            expanded = expandedMenu,
-                            onDismissRequest = { expandedMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("In Stock", fontSize = 12.5.sp, color = AccentEmerald, fontWeight = FontWeight.Bold) },
-                                onClick = {
-                                    expandedMenu = false
-                                    showReceiveDateInput = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Under Repair", fontSize = 12.5.sp, color = AccentAmber) },
-                                onClick = {
-                                    expandedMenu = false
-                                    showReceiveDateInput = false
-                                    onStatusChange("UNDER_REPAIR", null)
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sold", fontSize = 12.5.sp, color = AccentBlue) },
-                                onClick = {
-                                    expandedMenu = false
-                                    showReceiveDateInput = false
-                                    onStatusChange("SOLD", null)
-                                }
-                            )
-                        }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Under Repair", fontSize = 12.5.sp, color = AccentAmber) },
+                            onClick = {
+                                expandedMenu = false
+                                showReceiveDateInput = false
+                                onStatusChange("UNDER_REPAIR", null)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Sold", fontSize = 12.5.sp, color = AccentBlue) },
+                            onClick = {
+                                expandedMenu = false
+                                showReceiveDateInput = false
+                                onStatusChange("SOLD", null)
+                            }
+                        )
                     }
                 }
             }
