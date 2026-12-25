@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Inventory2
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sell
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.*
@@ -30,6 +32,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -57,30 +61,28 @@ fun InventoryTab(
     onOpenAddDevice: () -> Unit,
     onOpenMarkSold: (DeviceDto) -> Unit = {}
 ) {
-    // 0 = Active Inventory, 1 = B2B Wholesale, 2 = Archive / Sold
-    var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
+    // 0 = Active Inventory, 1 = B2B Wholesale, 2 = Archive / Sold (driven by nav bar / drawer)
+    val selectedTab = initialTab
     var isGroupedView by remember { mutableStateOf(true) }
     val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
     var deviceForCustody by remember { mutableStateOf<DeviceDto?>(null) }
 
+    var showSearchBar by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
     var searchQuery by remember { mutableStateOf("") }
     var selectedVariantFilter by remember { mutableStateOf<String?>(null) }
     var selectedOwnerFilter by remember { mutableStateOf<String?>(null) }
     val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsState()
 
+    LaunchedEffect(showSearchBar) {
+        if (showSearchBar) {
+            searchFocusRequester.requestFocus()
+        }
+    }
+
     val devices by viewModel.devices.collectAsState()
     val users by viewModel.users.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
-
-    val activeCount = remember(devices) {
-        devices.count { !it.currentStatus.equals("SOLD", ignoreCase = true) && !it.isB2B }
-    }
-    val b2bCount = remember(devices) {
-        devices.count { it.isB2B }
-    }
-    val archiveCount = remember(devices) {
-        devices.count { it.currentStatus.equals("SOLD", ignoreCase = true) }
-    }
 
     val activeStatusOptions = listOf(
         null to "All Status",
@@ -156,16 +158,25 @@ fun InventoryTab(
 
     Scaffold(
         floatingActionButton = {
-            if (selectedTab == 0 || selectedTab == 1) {
-                FloatingActionButton(
-                    onClick = onOpenAddDevice,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Text("+", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                }
+            FloatingActionButton(
+                onClick = {
+                    if (showSearchBar) {
+                        searchQuery = ""
+                        showSearchBar = false
+                    } else {
+                        showSearchBar = true
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.size(56.dp)
+            ) {
+                Icon(
+                    imageVector = if (showSearchBar) Icons.Default.Close else Icons.Default.Search,
+                    contentDescription = if (showSearchBar) "Close Search" else "Search Devices",
+                    modifier = Modifier.size(24.dp)
+                )
             }
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -174,101 +185,28 @@ fun InventoryTab(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(horizontal = 14.dp, vertical = 6.dp)
         ) {
-            // Top Segmented Pill Toggle: [ Active | B2B | Archive ]
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            // Collapsible Search Input (toggled by Search FAB)
+            AnimatedVisibility(
+                visible = showSearchBar || searchQuery.isNotBlank(),
+                enter = expandVertically(),
+                exit = shrinkVertically()
             ) {
-                // Active Inventory Tab
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(
-                            if (selectedTab == 0) MaterialTheme.colorScheme.primary
-                            else Color.Transparent
-                        )
-                        .clickable {
-                            selectedTab = 0
-                            viewModel.setStatusFilter(null)
+                Column {
+                    ExpressiveSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = when (selectedTab) {
+                            0 -> "Search Active IMEI, Model, Owner..."
+                            1 -> "Search B2B IMEI, Model, Shop..."
+                            else -> "Search Sold Archive IMEI, Model..."
                         },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Active ($activeCount)",
-                        color = if (selectedTab == 0) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium
+                        modifier = Modifier.focusRequester(searchFocusRequester)
                     )
-                }
-
-                // B2B Wholesale Tab
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(
-                            if (selectedTab == 1) MaterialTheme.colorScheme.primary
-                            else Color.Transparent
-                        )
-                        .clickable {
-                            selectedTab = 1
-                            viewModel.setStatusFilter(null)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "B2B ($b2bCount)",
-                        color = if (selectedTab == 1) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Medium
-                    )
-                }
-
-                // Archive / Sold Tab
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(
-                            if (selectedTab == 2) MaterialTheme.colorScheme.primary
-                            else Color.Transparent
-                        )
-                        .clickable {
-                            selectedTab = 2
-                            viewModel.setStatusFilter(null)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Archive ($archiveCount)",
-                        color = if (selectedTab == 2) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Medium
-                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Search Input (M3 Expressive Pill)
-            ExpressiveSearchBar(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                placeholder = if (selectedTab == 0) "Search Active IMEI, Model, Owner..." else "Search Sold Archive IMEI, Model..."
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
 
             // Status Filter Row (only on Active Tab)
             if (selectedTab == 0) {
@@ -499,6 +437,7 @@ fun InventoryTab(
                         ModelGroupCard(
                             group = group,
                             isExpanded = isExpanded,
+                            autoExpandColors = searchQuery.isNotBlank(),
                             onToggleExpand = {
                                 expandedGroups[group.keyString] = !isExpanded
                             },
@@ -804,6 +743,7 @@ private data class DeviceModelGroup(
 private fun ModelGroupCard(
     group: DeviceModelGroup,
     isExpanded: Boolean,
+    autoExpandColors: Boolean = false,
     onToggleExpand: () -> Unit,
     onSelectDevice: (DeviceDto) -> Unit,
     onSwipeAssign: (DeviceDto) -> Unit,
@@ -823,14 +763,23 @@ private fun ModelGroupCard(
         group.devices.count { !it.currentOwnerName.isNullOrBlank() }
     }
 
+    val colorGroups = remember(group.devices) {
+        group.devices
+            .groupBy { dev -> dev.color?.trim()?.takeIf { it.isNotBlank() } ?: "Unspecified Color" }
+            .entries
+            .sortedByDescending { it.value.size }
+            .map { it.key to it.value }
+    }
+    val expandedColors = remember { mutableStateMapOf<String, Boolean>() }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isExpanded) 2.dp else 0.5.dp),
         border = androidx.compose.foundation.BorderStroke(
             width = 1.dp,
-            color = if (isExpanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+            color = if (isExpanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         )
     ) {
@@ -840,23 +789,70 @@ private fun ModelGroupCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onToggleExpand() }
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
             ) {
-                // Row 1: Full Model Name + Unit Count Pill + Expand Chevron
+                // Row 1: Device Icon + Full Model Name + Unit Count Pill + Expand Chevron
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = group.model,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PhoneAndroid,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = group.model,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                group.capacity?.let { cap ->
+                                    Text(
+                                        text = cap,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (group.capacity != null && !group.variant.isNullOrBlank()) {
+                                    Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                }
+                                VariantBadge(group.variant)
+                                if (colorGroups.size > 1) {
+                                    Text(
+                                        text = "• ${colorGroups.size} colors",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -865,12 +861,12 @@ private fun ModelGroupCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(percent = 50))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                .background(MaterialTheme.colorScheme.primary)
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = "${group.devices.size} ${if (group.devices.size == 1) "unit" else "units"}",
-                                color = MaterialTheme.colorScheme.primary,
+                                color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -884,71 +880,71 @@ private fun ModelGroupCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(9.dp))
 
-                // Row 2: Capacity + Variant + Status/Custody Summary (wraps cleanly if needed)
+                // Row 2: Tinted Status & Custody Pills
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    group.capacity?.let { cap ->
+                    if (inStockCount > 0) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterVertically)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AccentEmerald.copy(alpha = 0.13f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
-                                text = cap,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 10.5.sp,
+                                text = "$inStockCount In Stock",
+                                color = AccentEmerald,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
-                    Box(modifier = Modifier.align(Alignment.CenterVertically)) {
-                        VariantBadge(group.variant)
-                    }
-
-                    if (inStockCount > 0) {
-                        Text(
-                            text = "$inStockCount In Stock",
-                            color = AccentEmerald,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.align(Alignment.CenterVertically)
-                        )
-                    }
                     if (waitingCount > 0) {
-                        Text(
-                            text = "• $waitingCount Transit",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.align(Alignment.CenterVertically)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "$waitingCount Transit",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                     if (repairCount > 0) {
-                        Text(
-                            text = "• $repairCount Repair",
-                            color = MaterialTheme.colorScheme.tertiary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.align(Alignment.CenterVertically)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "$repairCount Repair",
+                                color = MaterialTheme.colorScheme.tertiary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                     if (assignedCount > 0) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.align(Alignment.CenterVertically)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.11f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
-                            Text(
-                                text = "•",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp
-                            )
                             Icon(
                                 imageVector = Icons.Default.Person,
                                 contentDescription = null,
@@ -956,17 +952,17 @@ private fun ModelGroupCard(
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
-                                text = "$assignedCount",
+                                text = "$assignedCount Assigned",
                                 color = MaterialTheme.colorScheme.primary,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
             }
 
-            // Expanded Device Rows
+            // Expanded Color Sub-Groups -> Device Rows
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(),
@@ -982,21 +978,156 @@ private fun ModelGroupCard(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
-                    group.devices.forEach { device ->
-                        SwipeableDeviceRow(
-                            onSwipeAssign = { onSwipeAssign(device) },
-                            onSwipeMarkSold = { onSwipeMarkSold(device) }
-                        ) {
-                            GroupedDeviceRow(
-                                device = device,
-                                onClick = { onSelectDevice(device) },
-                                onStatusChange = { newStatus -> onStatusChange(device, newStatus) }
-                            )
-                        }
+                    colorGroups.forEach { (colorName, colorDevices) ->
+                        val isColorExpanded = autoExpandColors ||
+                            colorGroups.size == 1 ||
+                            (expandedColors[colorName] == true)
+                        ColorGroupSection(
+                            colorName = colorName,
+                            devices = colorDevices,
+                            isExpanded = isColorExpanded,
+                            onToggleExpand = {
+                                expandedColors[colorName] = !isColorExpanded
+                            },
+                            onSelectDevice = onSelectDevice,
+                            onSwipeAssign = onSwipeAssign,
+                            onSwipeMarkSold = onSwipeMarkSold,
+                            onStatusChange = onStatusChange
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ColorGroupSection(
+    colorName: String,
+    devices: List<DeviceDto>,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onSelectDevice: (DeviceDto) -> Unit,
+    onSwipeAssign: (DeviceDto) -> Unit,
+    onSwipeMarkSold: (DeviceDto) -> Unit,
+    onStatusChange: (DeviceDto, String) -> Unit
+) {
+    val swatchColor = remember(colorName) { resolveDeviceSwatchColor(colorName) }
+    val inStockCount = remember(devices) {
+        devices.count { it.currentStatus.equals("IN_STOCK", ignoreCase = true) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(13.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleExpand() }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clip(CircleShape)
+                        .background(swatchColor)
+                )
+                Text(
+                    text = colorName,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (inStockCount > 0) {
+                    Text(
+                        text = "• $inStockCount in stock",
+                        color = AccentEmerald,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${devices.size}",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                devices.forEach { device ->
+                    SwipeableDeviceRow(
+                        onSwipeAssign = { onSwipeAssign(device) },
+                        onSwipeMarkSold = { onSwipeMarkSold(device) }
+                    ) {
+                        GroupedDeviceRow(
+                            device = device,
+                            onClick = { onSelectDevice(device) },
+                            onStatusChange = { newStatus -> onStatusChange(device, newStatus) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun resolveDeviceSwatchColor(colorName: String): Color {
+    val lower = colorName.lowercase()
+    return when {
+        "black" in lower || "midnight" in lower || "graphite" in lower || "space" in lower -> Color(0xFF1F2937)
+        "white" in lower || "starlight" in lower || "silver" in lower -> Color(0xFFE5E7EB)
+        "natural" in lower || "desert" in lower || "titanium" in lower -> Color(0xFFA8A29E)
+        "gold" in lower || "yellow" in lower -> Color(0xFFEAB308)
+        "blue" in lower || "pacific" in lower || "sierra" in lower || "ultramarine" in lower -> Color(0xFF3B82F6)
+        "green" in lower || "alpine" in lower || "teal" in lower -> Color(0xFF10B981)
+        "purple" in lower || "deep" in lower -> Color(0xFF8B5CF6)
+        "pink" in lower || "rose" in lower -> Color(0xFFEC4899)
+        "red" in lower -> Color(0xFFEF4444)
+        "orange" in lower -> Color(0xFFF97316)
+        else -> Color(0xFF94A3B8)
     }
 }
 
