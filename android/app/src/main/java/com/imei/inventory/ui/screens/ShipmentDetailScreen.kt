@@ -11,6 +11,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -97,6 +99,25 @@ fun ShipmentDetailScreen(
             matchesSearch && matchesFilter
         }
     }
+
+    val groupedDevices = remember(filteredDevices) {
+        filteredDevices.groupBy { dev ->
+            Triple(
+                dev.model.trim(),
+                dev.capacity?.trim().orEmpty(),
+                dev.variant?.trim().orEmpty()
+            )
+        }.entries.map { (key, list) ->
+            ShipmentModelGroup(
+                keyString = "${key.first}|${key.second}|${key.third}",
+                model = key.first,
+                capacity = key.second.ifBlank { null },
+                variant = key.third.ifBlank { null },
+                devices = list
+            )
+        }
+    }
+    val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
 
     Scaffold(
         topBar = {
@@ -522,7 +543,7 @@ fun ShipmentDetailScreen(
                 )
             }
 
-            // 4. Device Items List
+            // 4. Device Items List (Model -> Color Grouped, matching InventoryTab)
             if (filteredDevices.isEmpty()) {
                 item {
                     Surface(
@@ -553,11 +574,19 @@ fun ShipmentDetailScreen(
                     }
                 }
             } else {
-                items(filteredDevices, key = { it.id }) { dev ->
-                    ShipmentPageDeviceCard(
-                        device = dev,
+                items(groupedDevices, key = { it.keyString }) { group ->
+                    val isExpanded = searchQuery.isNotBlank() ||
+                        groupedDevices.size == 1 ||
+                        (expandedGroups[group.keyString] == true)
+                    ShipmentModelGroupCard(
+                        group = group,
+                        isExpanded = isExpanded,
+                        autoExpandColors = searchQuery.isNotBlank(),
                         defaultReceiveDate = shipment.receiveDate?.take(10),
-                        onStatusChange = { newStatus, receiveDate ->
+                        onToggleExpand = {
+                            expandedGroups[group.keyString] = !isExpanded
+                        },
+                        onStatusChange = { dev, newStatus, receiveDate ->
                             onUpdateDeviceStatus(dev.id, newStatus, receiveDate)
                         }
                     )
@@ -1031,5 +1060,353 @@ fun ShipmentPageDeviceCard(
                 }
             }
         }
+    }
+}
+
+private data class ShipmentModelGroup(
+    val keyString: String,
+    val model: String,
+    val capacity: String?,
+    val variant: String?,
+    val devices: List<DeviceDto>
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShipmentModelGroupCard(
+    group: ShipmentModelGroup,
+    isExpanded: Boolean,
+    autoExpandColors: Boolean = false,
+    defaultReceiveDate: String? = null,
+    onToggleExpand: () -> Unit,
+    onStatusChange: (DeviceDto, String, String?) -> Unit
+) {
+    val inStockCount = remember(group.devices) {
+        group.devices.count { it.currentStatus.equals("IN_STOCK", ignoreCase = true) }
+    }
+    val pendingCount = group.devices.size - inStockCount
+
+    val colorGroups = remember(group.devices) {
+        group.devices
+            .groupBy { dev -> dev.color?.trim()?.takeIf { it.isNotBlank() } ?: "Unspecified Color" }
+            .entries
+            .sortedByDescending { it.value.size }
+            .map { it.key to it.value }
+    }
+    val expandedColors = remember { mutableStateMapOf<String, Boolean>() }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isExpanded) 2.dp else 0.5.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isExpanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        )
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleExpand() }
+                    .padding(horizontal = 14.dp, vertical = 13.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PhoneAndroid,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = group.model,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                group.capacity?.let { cap ->
+                                    Text(
+                                        text = cap,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (group.capacity != null && !group.variant.isNullOrBlank()) {
+                                    Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                }
+                                VariantBadge(group.variant)
+                                if (colorGroups.size > 1) {
+                                    Text(
+                                        text = "• ${colorGroups.size} colors",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(percent = 50))
+                                .background(MaterialTheme.colorScheme.primary)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${group.devices.size} ${if (group.devices.size == 1) "unit" else "units"}",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(9.dp))
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (inStockCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AccentEmerald.copy(alpha = 0.13f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "$inStockCount In Stock",
+                                color = AccentEmerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    if (pendingCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AccentAmber.copy(alpha = 0.14f))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "$pendingCount In Transit",
+                                color = AccentAmber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically(),
+                exit = shrinkVertically()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                    colorGroups.forEach { (colorName, colorDevices) ->
+                        val isColorExpanded = autoExpandColors ||
+                            colorGroups.size == 1 ||
+                            (expandedColors[colorName] == true)
+                        ShipmentColorGroupSection(
+                            colorName = colorName,
+                            devices = colorDevices,
+                            isExpanded = isColorExpanded,
+                            defaultReceiveDate = defaultReceiveDate,
+                            onToggleExpand = {
+                                expandedColors[colorName] = !isColorExpanded
+                            },
+                            onStatusChange = onStatusChange
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShipmentColorGroupSection(
+    colorName: String,
+    devices: List<DeviceDto>,
+    isExpanded: Boolean,
+    defaultReceiveDate: String? = null,
+    onToggleExpand: () -> Unit,
+    onStatusChange: (DeviceDto, String, String?) -> Unit
+) {
+    val swatchColor = remember(colorName) { resolveShipmentSwatchColor(colorName) }
+    val inStockCount = remember(devices) {
+        devices.count { it.currentStatus.equals("IN_STOCK", ignoreCase = true) }
+    }
+    val pendingCount = devices.size - inStockCount
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(13.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggleExpand() }
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(13.dp)
+                        .clip(CircleShape)
+                        .background(swatchColor)
+                )
+                Text(
+                    text = colorName,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (pendingCount > 0) {
+                    Text(
+                        text = "• $pendingCount transit",
+                        color = AccentAmber,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                } else if (inStockCount > 0) {
+                    Text(
+                        text = "• all received",
+                        color = AccentEmerald,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${devices.size}",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                devices.forEach { dev ->
+                    ShipmentPageDeviceCard(
+                        device = dev,
+                        defaultReceiveDate = defaultReceiveDate,
+                        onStatusChange = { newStatus, receiveDate ->
+                            onStatusChange(dev, newStatus, receiveDate)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun resolveShipmentSwatchColor(colorName: String): Color {
+    val lower = colorName.lowercase()
+    return when {
+        "black" in lower || "midnight" in lower || "graphite" in lower || "space" in lower -> Color(0xFF1F2937)
+        "white" in lower || "starlight" in lower || "silver" in lower -> Color(0xFFE5E7EB)
+        "natural" in lower || "desert" in lower || "titanium" in lower -> Color(0xFFA8A29E)
+        "gold" in lower || "yellow" in lower -> Color(0xFFEAB308)
+        "blue" in lower || "pacific" in lower || "sierra" in lower || "ultramarine" in lower -> Color(0xFF3B82F6)
+        "green" in lower || "alpine" in lower || "teal" in lower -> Color(0xFF10B981)
+        "purple" in lower || "deep" in lower -> Color(0xFF8B5CF6)
+        "pink" in lower || "rose" in lower -> Color(0xFFEC4899)
+        "red" in lower -> Color(0xFFEF4444)
+        "orange" in lower -> Color(0xFFF97316)
+        else -> Color(0xFF94A3B8)
     }
 }

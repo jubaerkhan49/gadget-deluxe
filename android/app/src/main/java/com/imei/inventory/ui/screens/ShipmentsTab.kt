@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -24,6 +25,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +54,14 @@ fun ShipmentsTab(
     // 0 = Active Shipment, 1 = Archive (Completed Batches)
     var selectedTab by remember { mutableStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
+    var showSearchBar by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(showSearchBar) {
+        if (showSearchBar) {
+            searchFocusRequester.requestFocus()
+        }
+    }
 
     val shipments by viewModel.shipments.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
@@ -97,16 +108,25 @@ fun ShipmentsTab(
 
     Scaffold(
         floatingActionButton = {
-            if (selectedTab == 0) {
-                FloatingActionButton(
-                    onClick = onOpenAddShipment,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Text("+", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                }
+            FloatingActionButton(
+                onClick = {
+                    if (showSearchBar) {
+                        searchQuery = ""
+                        showSearchBar = false
+                    } else {
+                        showSearchBar = true
+                    }
+                },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.size(56.dp)
+            ) {
+                Icon(
+                    imageVector = if (showSearchBar) Icons.Default.Close else Icons.Default.Search,
+                    contentDescription = if (showSearchBar) "Close Search" else "Search Shipments",
+                    modifier = Modifier.size(24.dp)
+                )
             }
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -211,14 +231,22 @@ fun ShipmentsTab(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Search Bar (M3 Expressive Compact Pill)
-            ExpressiveSearchBar(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                placeholder = if (selectedTab == 0) "Search active batches by tracking, supplier, agent..." else "Search archived batches..."
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
+            // Collapsible Search Bar (toggled by Search FAB)
+            AnimatedVisibility(
+                visible = showSearchBar || searchQuery.isNotBlank(),
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column {
+                    ExpressiveSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = if (selectedTab == 0) "Search active batches by tracking, supplier, agent..." else "Search archived batches...",
+                        modifier = Modifier.focusRequester(searchFocusRequester)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+            }
 
             AnimatedContent(
                 targetState = selectedTab,
