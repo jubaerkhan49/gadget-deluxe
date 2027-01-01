@@ -96,6 +96,20 @@ export default function App() {
                 <Route path="/login" element={<Login />} />
                 <Route path="/track" element={<PublicOrderTracking />} />
 
+                {/* Public Live Demo Admin Workspace (Sample Data, No Credentials Required) */}
+                <Route path="/demo" element={<MainLayout />}>
+                  <Route index element={<Dashboard />} />
+                  <Route path="analytics" element={<Analytics />} />
+                  <Route path="inventory" element={<Inventory />} />
+                  <Route path="b2b" element={<B2B />} />
+                  <Route path="other-goods" element={<OtherGoods />} />
+                  <Route path="shipments" element={<Shipments />} />
+                  <Route path="sales" element={<Sales />} />
+                  <Route path="repairs" element={<Repairs />} />
+                  <Route path="archive" element={<Archive />} />
+                  <Route path="sickw" element={<SickwParser />} />
+                </Route>
+
                 {/* Protected Management Workspace */}
                 <Route
                   element={

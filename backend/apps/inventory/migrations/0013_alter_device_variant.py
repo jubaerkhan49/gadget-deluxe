@@ -25,3 +25,7 @@ class Migration(migrations.Migration):
         ),
         migrations.RunPython(migrate_usa_esim_to_usa, migrate_usa_to_usa_esim),
     ]
+
+
+
+    

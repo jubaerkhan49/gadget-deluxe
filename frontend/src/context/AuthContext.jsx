@@ -1,9 +1,21 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import api from '../api/client';
+import { apiCache } from '../utils/apiCache';
+import { DEMO_ADMIN_USER } from '../utils/demoMockData';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
+  const location = useLocation();
+  const isDemo = location.pathname === '/demo' || location.pathname.startsWith('/demo/');
+  const prevIsDemoRef = useRef(isDemo);
+
+  if (prevIsDemoRef.current !== isDemo) {
+    apiCache.clear();
+    prevIsDemoRef.current = isDemo;
+  }
+
   const [token, setToken] = useState(localStorage.getItem('access_token'));
   const [user, setUser] = useState(() => {
     try {
@@ -17,6 +29,10 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   const fetchUserProfile = async () => {
+    if (isDemo) {
+      setLoading(false);
+      return;
+    }
     try {
       const res = await api.get('/api/users/me/');
       if (res.data) {
@@ -31,12 +47,16 @@ export const AuthProvider = ({ children }) => {
   };
 
   useEffect(() => {
+    if (isDemo) {
+      setLoading(false);
+      return;
+    }
     if (token) {
       fetchUserProfile();
     } else {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, isDemo]);
 
   const login = async (username, password, requiredRole = null) => {
     const response = await api.post('/api/token/', { username, password });
@@ -82,6 +102,11 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = () => {
+    if (isDemo) {
+      apiCache.clear();
+      window.location.href = '/';
+      return;
+    }
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
     localStorage.removeItem('user_info');
@@ -90,24 +115,27 @@ export const AuthProvider = ({ children }) => {
     window.location.href = '/login';
   };
 
-  const isAdmin =
-    user?.role === 'ADMIN' ||
-    user?.username?.toLowerCase() === 'jubaer' ||
-    user?.username?.toLowerCase() === 'admin';
+  const activeUser = isDemo ? DEMO_ADMIN_USER : user;
+  const isAdmin = isDemo
+    ? true
+    : activeUser?.role === 'ADMIN' ||
+      activeUser?.username?.toLowerCase() === 'jubaer' ||
+      activeUser?.username?.toLowerCase() === 'admin';
 
   const isEmployee = !isAdmin;
 
   return (
     <AuthContext.Provider
       value={{
-        token,
-        user,
+        token: isDemo ? 'demo-token' : token,
+        user: activeUser,
         isAdmin,
         isEmployee,
-        isAuthenticated: !!token,
+        isDemo,
+        isAuthenticated: isDemo ? true : !!token,
         login,
         logout,
-        loading,
+        loading: isDemo ? false : loading,
         fetchUserProfile,
         refreshProfile: fetchUserProfile
       }}

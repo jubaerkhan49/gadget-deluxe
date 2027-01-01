@@ -2,10 +2,41 @@
 
 A full-stack cross-border electronics procurement, device inventory lifecycle, hardware repair, 9-stage custom order tracking, and B2B wholesale operations platform. Built for high-turnover China-to-Bangladesh electronics trade across **Web (React + Django)** and **Mobile (Native Android)**.
 
-- **Public Portal & Tracking:** https://gadgetdeluxe.store
-- **Track Custom Orders:** https://gadgetdeluxe.store/track
-- **Management Workspace:** https://gadgetdeluxe.store/login
-- **Repository:** https://github.com/jubaerkhan49/gadget-deluxe
+---
+
+## Live Links
+
+| Resource | URL | Description |
+|---|---|---|
+| **Public Portal** | https://gadgetdeluxe.store | Landing page & public storefront entrypoint |
+| **Live Admin Demo** | https://gadgetdeluxe.store/demo | Interactive Admin Panel with sample data (no login required) |
+| **Custom Order Tracking** | https://gadgetdeluxe.store/track | Unauthenticated 9-stage customer order tracker |
+| **Management Workspace** | https://gadgetdeluxe.store/login | Authenticated Admin & Staff portal |
+| **Source Repository** | https://github.com/jubaerkhan49/gadget-deluxe | Monorepo source code |
+
+---
+
+## Table of Contents
+
+1. [Interactive Admin Demo (`/demo`)](#interactive-admin-demo-demo)
+2. [Architecture Overview](#architecture-overview)
+3. [Key Modules & Capabilities](#key-modules--capabilities)
+4. [Technology Stack](#technology-stack)
+5. [Repository Structure](#repository-structure)
+6. [Key API Endpoints](#key-api-endpoints)
+7. [Getting Started](#getting-started)
+8. [Deployment (Render)](#deployment-render)
+9. [License](#license)
+
+---
+
+## Interactive Admin Demo (`/demo`)
+
+To allow recruiters, clients, and reviewers to evaluate the Admin Panel without needing private credentials, the platform provides a dedicated public demo route at **`/demo`** (`https://gadgetdeluxe.store/demo`):
+
+- **Zero-Credential Access:** Navigates directly into the full Administrator Dashboard and workspace.
+- **Isolated Sample Data:** Powered by an in-memory mock API adapter (`frontend/src/utils/demoMockData.js`) that intercepts requests under `/demo` and `/demo/*`. No real business records or backend endpoints are accessed or modified.
+- **Full Interactive Navigation:** Supports exploring Dashboard KPIs, Analytics, Inventory, B2B, Other Goods, Shipments, Sales, Repairs, and Archive views with simulated CRUD actions and Light/Dark theme switching.
 
 ---
 
@@ -13,8 +44,8 @@ A full-stack cross-border electronics procurement, device inventory lifecycle, h
 
 The repository is structured as a three-tier monorepo:
 
-1. **Backend (`backend/`)** — Django 5 + Django REST Framework API with JWT authentication (`SimpleJWT`), OpenAPI/Swagger documentation (`drf-spectacular`), PostgreSQL/SQLite persistence, Cloudinary media storage, Firebase Cloud Messaging (FCM) push notifications, and an admin-only Google Gemini AI Copilot (`apps.copilot`). In production, Django also serves the compiled React SPA via WhiteNoise.
-2. **Frontend Web (`frontend/`)** — React 18 + Vite + Material UI (MUI v5) single-page application featuring a public landing & order tracking portal, dark/light theme support, role-based routing (Admin vs. Staff), smart polling, and an interactive Admin Copilot drawer.
+1. **Backend (`backend/`)** — Django 5 + Django REST Framework API with JWT authentication (`SimpleJWT`), OpenAPI/Swagger documentation (`drf-spectacular`), PostgreSQL/SQLite persistence, Cloudinary media storage, Firebase Cloud Messaging (FCM) push notifications, and an admin-only Google Gemini AI Copilot (`apps.copilot`). In production, Django serves the compiled React SPA via WhiteNoise.
+2. **Frontend Web (`frontend/`)** — React 18 + Vite + Material UI (MUI v5) single-page application featuring a public landing & order tracking portal, an interactive `/demo` admin showcase, dark/light theme support, role-based routing (Admin vs. Staff), smart polling, and an Admin Copilot drawer.
 3. **Android Native Client (`android/`)** — Kotlin + Jetpack Compose (Material 3) mobile app with CameraX + ML Kit barcode scanning & OCR text recognition, Room offline caching, Biometric authentication, and FCM real-time push notifications.
 
 ---
@@ -108,15 +139,15 @@ imei_inventory_system/
 │   └── manage.py
 ├── frontend/
 │   ├── src/
-│   │   ├── api/            # Axios client with JWT interceptors
+│   │   ├── api/            # Axios client with JWT & /demo mock interceptors
 │   │   ├── components/     # MainLayout, common, devices, sales, shipments components
-│   │   ├── context/        # AuthContext
+│   │   ├── context/        # AuthContext (supports authenticated & /demo sessions)
 │   │   ├── dialogs/        # Device, Shipment, Sale, Employee, Copilot & Report dialogs/drawers
 │   │   ├── pages/          # Landing, Login, PublicOrderTracking, Dashboard, Inventory, B2B,
 │   │   │                   # OtherGoods, Shipments, Sales, Repairs, Archive, SickwParser,
 │   │   │                   # Analytics, StaffSalesAnalytics, StaffNotifications
 │   │   ├── theme/          # Light/Dark MUI theme configuration
-│   │   └── utils/          # apiCache, formatters, staffAlerts, useSmartPolling
+│   │   └── utils/          # apiCache, demoMockData, formatters, staffAlerts, useSmartPolling
 │   ├── package.json
 │   └── vite.config.js
 ├── android/

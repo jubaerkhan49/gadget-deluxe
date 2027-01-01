@@ -78,9 +78,15 @@ export default function MainLayout() {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const colorMode = useContext(ColorModeContext);
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, isDemo } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+
+  const toAppPath = (path) => {
+    if (!isDemo) return path;
+    if (path === '/dashboard') return '/demo';
+    return `/demo${path}`;
+  };
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuAnchor, setUserMenuAnchor] = useState(null);
@@ -161,7 +167,7 @@ export default function MainLayout() {
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* Brand Header */}
       <Box
-        onClick={() => navigate('/dashboard')}
+        onClick={() => navigate(toAppPath('/dashboard'))}
         sx={{
           p: 2.5,
           display: 'flex',
@@ -201,13 +207,18 @@ export default function MainLayout() {
       {/* Navigation List */}
       <List sx={{ px: 1.5, py: 1.5, flexGrow: 1 }}>
         {visibleNavItems.map((item) => {
-          const isSelected = location.pathname.startsWith(item.path);
+          const targetPath = toAppPath(item.path);
+          const isSelected = isDemo
+            ? (targetPath === '/demo'
+                ? location.pathname === '/demo' || location.pathname === '/demo/'
+                : location.pathname.startsWith(targetPath))
+            : location.pathname.startsWith(item.path);
 
           return (
             <ListItem key={item.text} disablePadding sx={{ mb: 0.6 }}>
               <ListItemButton
                 onClick={() => {
-                  navigate(item.path);
+                  navigate(targetPath);
                   if (isMobile) setMobileOpen(false);
                 }}
                 selected={isSelected}
@@ -278,7 +289,7 @@ export default function MainLayout() {
           onClick={logout}
           sx={{ borderRadius: 2, textTransform: 'none', py: 0.8 }}
         >
-          Logout
+          {isDemo ? 'Exit Demo' : 'Logout'}
         </Button>
       </Box>
     </Box>
@@ -286,7 +297,12 @@ export default function MainLayout() {
 
   const activePageTitle = location.pathname.startsWith('/notifications')
     ? 'Notifications & Alerts'
-    : (visibleNavItems.find((n) => location.pathname.startsWith(n.path))?.text || 'Dashboard');
+    : (visibleNavItems.find((n) => {
+        const tp = toAppPath(n.path);
+        return isDemo
+          ? (tp === '/demo' ? location.pathname === '/demo' || location.pathname === '/demo/' : location.pathname.startsWith(tp))
+          : location.pathname.startsWith(n.path);
+      })?.text || 'Dashboard');
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
@@ -503,6 +519,62 @@ export default function MainLayout() {
           minHeight: { xs: 'calc(100vh - 56px)', sm: 'calc(100vh - 64px)' }
         }}
       >
+        {isDemo && (
+          <Box
+            sx={{
+              mb: 2.5,
+              px: 2,
+              py: 1.25,
+              borderRadius: 2.5,
+              border: '1px solid',
+              borderColor: 'primary.main',
+              bgcolor: (t) => (t.palette.mode === 'dark' ? 'rgba(59, 130, 246, 0.14)' : 'rgba(59, 130, 246, 0.08)'),
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 1.5,
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+              <Typography
+                variant="caption"
+                sx={{
+                  px: 1,
+                  py: 0.3,
+                  borderRadius: 1,
+                  bgcolor: 'primary.main',
+                  color: '#fff',
+                  fontWeight: 800,
+                  letterSpacing: 0.5,
+                }}
+              >
+                DEMO MODE
+              </Typography>
+              <Typography variant="body2" fontWeight={600}>
+                Viewing Admin Panel with sample data — no credentials required.
+              </Typography>
+            </Box>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => navigate('/login?role=admin')}
+                sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 1.5 }}
+              >
+                Admin Login
+              </Button>
+              <Button
+                size="small"
+                variant="contained"
+                onClick={() => navigate('/')}
+                sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 1.5 }}
+              >
+                Exit Demo
+              </Button>
+            </Box>
+          </Box>
+        )}
         <Outlet />
       </Box>
 

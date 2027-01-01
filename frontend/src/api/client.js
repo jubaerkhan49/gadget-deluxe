@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { apiCache } from '../utils/apiCache';
+import { isDemoPath, handleDemoApiRequest } from '../utils/demoMockData';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -10,9 +11,13 @@ const api = axios.create({
   },
 });
 
-// Request interceptor: Attach JWT token if present
+// Request interceptor: Intercept /demo requests with sample data, otherwise attach JWT token
 api.interceptors.request.use(
   (config) => {
+    if (isDemoPath()) {
+      config.adapter = () => handleDemoApiRequest(config);
+      return config;
+    }
     const token = localStorage.getItem('access_token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;

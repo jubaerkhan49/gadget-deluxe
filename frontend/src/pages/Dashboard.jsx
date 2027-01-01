@@ -66,7 +66,7 @@ import { apiCache } from '../utils/apiCache';
 export default function Dashboard() {
   const navigate = useNavigate();
   const { enqueueSnackbar } = useSnackbar();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isDemo } = useAuth();
 
   const cachedStats = apiCache.get('/api/dashboard/stats/');
   const cachedDevices = apiCache.get('/api/devices/');
@@ -1570,7 +1570,7 @@ export default function Dashboard() {
             <Box sx={{ p: 1.5, textAlign: 'center', borderTop: '1px solid', borderColor: 'divider' }}>
               <Button
                 size="small"
-                onClick={() => navigate('/inventory')}
+                onClick={() => navigate(isDemo ? '/demo/inventory' : '/inventory')}
                 sx={{ textTransform: 'none', fontWeight: 600, fontSize: '0.82rem' }}
               >
                 View all {myAssignedDevices.length} assigned devices in Inventory →
@@ -1601,7 +1601,7 @@ export default function Dashboard() {
               <Button
                 size="small"
                 endIcon={<ArrowForwardIcon />}
-                onClick={() => navigate('/inventory')}
+                onClick={() => navigate(isDemo ? '/demo/inventory' : '/inventory')}
               >
                 View All
               </Button>
@@ -1680,7 +1680,7 @@ export default function Dashboard() {
               <Button
                 size="small"
                 endIcon={<ArrowForwardIcon />}
-                onClick={() => navigate('/sales')}
+                onClick={() => navigate(isDemo ? '/demo/sales' : '/sales')}
               >
                 View Sales
               </Button>
