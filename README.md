@@ -1,9 +1,9 @@
 # Gadget Deluxe — Device Inventory, Sourcing & Order Tracking Platform
 
-A full-stack electronics procurement, IMEI inventory lifecycle, repair, and custom order tracking system built for cross-border operations across **Web (React + Django)** and **Mobile (Native Android)**.
+A full-stack electronics procurement, device lifecycle, repair, and custom order tracking system built for cross-border operations across **Web (React + Django)** and **Mobile (Native Android)**.
 
 > **Live Demo Notice:** The production management portal is actively used for live business operations and is restricted to authorized staff. To explore and evaluate the Admin Panel without credentials, please visit the interactive demo:  
-> **https://gadgetdeluxe.store/demo** (powered by isolated sample data).
+> **https://gadgetdeluxe.store/demo**
 
 ---
 
